@@ -1,7 +1,5 @@
-// A tiny static server for Verdant Derby's game/ folder (Node 22, standard
-// library only): `node serve.ts` serves the game at http://localhost:8080 so
-// it can be played and screenshot-tested without a build step. It refuses any
-// path outside game/ and sends the MIME types a browser game needs.
+// Local static server for game/ (Node 22, standard library only): node serve.ts
+// Serves on http://localhost:8080 (override with --port N). Development convenience only.
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -24,7 +22,6 @@ const MIME: Record<string, string> = {
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -59,5 +56,5 @@ createServer((request, response) => {
   });
   createReadStream(file).pipe(response);
 }).listen(port, '127.0.0.1', () => {
-  console.log(`Verdant Derby is on http://localhost:${port}`);
+  console.log(`game/ is on http://localhost:${port}`);
 });
