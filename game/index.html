@@ -16,15 +16,30 @@
   <span id="sb-away" class="sb-team">RIV</span>
   <span id="sb-clock">0:00</span>
   <span id="sb-phase">1st Half</span>
+  <span id="sb-weather" class="sb-weather">Clear</span>
 </div>
 
+<div id="momentum-wrap" class="hidden" aria-label="Match momentum">
+  <span id="momentum-home">HAR</span>
+  <div id="momentum-track"><div id="momentum-fill"></div><div id="momentum-centre"></div></div>
+  <span id="momentum-away">RIV</span>
+  <span class="momentum-label">momentum</span>
+</div>
+
+<div id="coach" class="hidden" aria-live="polite"><span class="coach-badge">Coach</span><span id="coach-text"></span></div>
+
 <div id="banner" class="hidden" aria-live="polite"></div>
-<div id="replay-tag" class="hidden">REPLAY — press any key to skip</div>
+<div id="replay-tag" class="hidden">REPLAY — any key for a quick restart</div>
 
 <div id="title-screen" class="panel-screen">
   <h1>Harbourlight Cup</h1>
-  <p class="tagline">A complete soccer match in your browser: two halves, fouls and cards,
-  offsides, substitutions, golden-goal extra time and a penalty shootout.</p>
+  <p class="tagline">Two halves, fouls and cards, offsides, substitutions, golden-goal extra time and a penalty shootout.</p>
+  <div class="guide-strip" aria-label="Sixty second guide">
+    <div class="guide-step"><span class="guide-num">1</span><span><span class="keycap">WASD</span> move — gold ring is you</span></div>
+    <div class="guide-step"><span class="guide-num">2</span><span><span class="keycap">J</span> pass · <span class="keycap">L</span> through — follow the lanes</span></div>
+    <div class="guide-step"><span class="guide-num">3</span><span>Hold <span class="keycap">K</span> shoot, steer to bend</span></div>
+    <div class="guide-step guide-start"><span><span class="keycap">Enter</span> = kick off</span></div>
+  </div>
   <div class="title-grid">
     <section class="card" aria-label="How to play">
       <h2>How to play</h2>
@@ -35,10 +50,10 @@
         <li><b>K</b> — hold to charge a shot, release to shoot; steer while charging to bend it</li>
         <li><b>Shift</b> — sprint (uses stamina)</li>
         <li><b>Space</b> — tackle; double-tap for a sliding tackle (risky: fouls &amp; cards)</li>
-        <li><b>Tab</b> — live stats &amp; lineup &nbsp; <b>P / Esc</b> — pause &nbsp; <b>M</b> — mute</li>
+        <li><b>Tab</b> — live stats &amp; lineup &nbsp; <b>P / Esc</b> — pause &nbsp; <b>H</b> — help &nbsp; <b>M</b> — mute</li>
         <li>Touch: left thumbstick moves, big buttons pass, shoot, sprint and tackle.</li>
       </ul>
-      <p class="hint">Shape a move: pass, press high, watch stamina, and bring on fresh legs.</p>
+      <p class="hint">Shape a move: pass, press high, watch stamina, and bring on fresh legs. Goals and set pieces add stoppage time — the clock shows 45+2.</p>
     </section>
     <section class="card" aria-label="Match setup">
       <h2>Match setup</h2>
@@ -56,14 +71,26 @@
           <button type="button" data-diff="2" class="choice">World Class</button>
         </span>
       </label>
+      <p class="hint diff-desc" id="diff-desc">A real contest: a two-man press, through balls into space, and a keeper who reads the angle.</p>
       <label class="field">Mode
         <span class="choice-row" id="mode-choice">
           <button type="button" data-mode="quick" class="choice selected">Quick Match</button>
           <button type="button" data-mode="cup" class="choice">Harbourlight Cup (3 rounds)</button>
         </span>
       </label>
+      <label class="field">Conditions
+        <span class="choice-row" id="weather-choice">
+          <button type="button" data-weather="clear" class="choice selected">Clear Day</button>
+          <button type="button" data-weather="rain" class="choice">Light Rain</button>
+          <button type="button" data-weather="floodlit" class="choice">Floodlit Night</button>
+        </span>
+      </label>
+      <div id="title-bracket" class="bracket hidden"></div>
       <button id="start-btn" class="big-btn" type="button">Kick Off</button>
-      <p class="hint" id="cup-note">Cup: Quarter-final → Semi-final → Final. Draws go to golden goal, then penalties.</p>
+      <div class="title-actions">
+        <button id="sound-btn" class="small-btn" type="button">Sound: On</button>
+        <span class="hint">Setup remembered on this device. Cup draws: golden goal, then penalties.</span>
+      </div>
     </section>
   </div>
 </div>
@@ -71,12 +98,26 @@
 <div id="pause-screen" class="panel-screen hidden">
   <h2>Paused</h2>
   <p id="pause-info"></p>
+  <div id="pause-bracket" class="bracket hidden"></div>
   <div class="btn-col">
     <button id="resume-btn" class="big-btn" type="button">Resume</button>
     <button id="subs-btn" class="big-btn alt" type="button">Substitutions &amp; Lineup</button>
+    <button id="pause-sound-btn" class="big-btn alt" type="button">Sound: On</button>
     <button id="restart-btn" class="big-btn alt" type="button">Restart Match</button>
     <button id="quit-btn" class="big-btn alt" type="button">Back to Title</button>
   </div>
+</div>
+
+<div id="help-overlay" class="hidden" aria-label="Controls help">
+  <h3>Controls</h3>
+  <ul class="controls">
+    <li><b>WASD / Arrows</b> move &amp; aim · <b>J</b> pass · <b>L</b> through ball</li>
+    <li><b>K</b> hold to charge, release to shoot; steer to bend</li>
+    <li><b>Shift</b> sprint · <b>Space</b> tackle (double-tap slides)</li>
+    <li><b>Tab</b> stats · <b>P / Esc</b> pause · <b>M</b> mute · <b>H</b> close help</li>
+  </ul>
+  <p class="hint">Gold lane = J pass · green lane = L through ball · ring = stamina. Any key skips a goal replay.</p>
+  <button id="help-close-btn" class="small-btn" type="button">Close (H)</button>
 </div>
 
 <div id="subs-screen" class="panel-screen hidden">
@@ -96,7 +137,9 @@
 <div id="end-screen" class="panel-screen hidden">
   <h2 id="end-title">Full Time</h2>
   <p id="end-score"></p>
+  <p id="end-conditions" class="hint"></p>
   <table id="end-stats"></table>
+  <div id="end-bracket" class="bracket hidden"></div>
   <p id="end-note"></p>
   <div class="btn-col">
     <button id="end-next-btn" class="big-btn" type="button">Continue</button>

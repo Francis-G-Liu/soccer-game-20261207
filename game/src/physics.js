@@ -5,6 +5,16 @@ import { sfx } from "./audio.js";
 export const BALL_R = 0.45;
 export const PLAYER_R = 0.85;
 
+// Weather changes the surface: rain lets the ball run on, makes turns slide
+// and tires legs a little faster. Set once per match by the main loop.
+let weatherFx = { friction: 0.85, accel: 6, stamina: 1, curve: 3.2 };
+export function applyWeatherToPhysics(weather) {
+  if (weather === "rain") weatherFx = { friction: 0.5, accel: 4.8, stamina: 1.12, curve: 3.6 };
+  else weatherFx = { friction: 0.85, accel: 6, stamina: 1, curve: 3.2 };
+  return weatherFx;
+}
+export function weatherFactors() { return weatherFx; }
+
 export function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
 
 export function movePlayerToward(p, tx, ty, dt, speedScale) {
@@ -19,7 +29,7 @@ export function movePlayerToward(p, tx, ty, dt, speedScale) {
     wantY = (dy / d) * sp;
     p.face = dx >= 0 ? 1 : -1;
   }
-  const accel = 6;
+  const accel = weatherFx.accel;
   p.vx += (wantX - p.vx) * Math.min(1, accel * dt);
   p.vy += (wantY - p.vy) * Math.min(1, accel * dt);
   p.x += p.vx * dt;
@@ -28,7 +38,7 @@ export function movePlayerToward(p, tx, ty, dt, speedScale) {
   p.y = Math.max(-2, Math.min(PITCH.height + 2, p.y));
   // Stamina: running drains, standing recovers slowly.
   const runFrac = Math.hypot(p.vx, p.vy) / Math.max(1, p.speed);
-  if (runFrac > 0.55) p.stamina = Math.max(0.15, p.stamina - dt * 0.016 * runFrac);
+  if (runFrac > 0.55) p.stamina = Math.max(0.15, p.stamina - dt * 0.016 * runFrac * weatherFx.stamina);
   else p.stamina = Math.min(1, p.stamina + dt * 0.006);
   if (p.kickCooldown > 0) p.kickCooldown -= dt;
   if (p.tackleCooldown > 0) p.tackleCooldown -= dt;
@@ -84,20 +94,27 @@ export function updateBall(match, dt) {
   const speed = Math.hypot(b.vx, b.vy);
   if (speed > 1 && b.curve) {
     const px = -b.vy / speed, py = b.vx / speed;
-    b.vx += px * b.curve * dt * 3.2;
-    b.vy += py * b.curve * dt * 3.2;
+    b.vx += px * b.curve * dt * weatherFx.curve;
+    b.vy += py * b.curve * dt * weatherFx.curve;
     b.curve *= Math.max(0, 1 - dt * 0.7);
   }
   b.x += b.vx * dt;
   b.y += b.vy * dt;
+  // Speed streak: remember fast-ball positions so the renderer can draw a trail.
+  if (speed > 11) {
+    match.trail.push({ x: b.x, y: b.y, z: b.z });
+    if (match.trail.length > 14) match.trail.shift();
+  } else if (match.trail.length) {
+    match.trail.shift();
+  }
   // Height and bounce.
   if (b.z > 0 || b.vz > 0) {
     b.z += b.vz * dt;
     b.vz -= 14 * dt;
     if (b.z <= 0) { b.z = 0; b.vz = Math.abs(b.vz) > 2 ? -b.vz * 0.45 : 0; }
   }
-  // Rolling friction (less while airborne).
-  const fric = b.z > 0.3 ? 0.2 : 0.85;
+  // Rolling friction (less while airborne; a wet pitch lets the ball run on).
+  const fric = b.z > 0.3 ? 0.2 : weatherFx.friction;
   const ns = Math.max(0, speed - fric * dt * (speed > 0 ? 1 : 0) - speed * dt * 0.32);
   if (speed > 0) { b.vx = (b.vx / speed) * ns; b.vy = (b.vy / speed) * ns; }
   b.looseT += dt;
@@ -118,6 +135,8 @@ export function updateBall(match, dt) {
       b.x = post.x + ux * (BALL_R + 0.2);
       b.y = post.y + uy * (BALL_R + 0.2);
       sfx.post();
+      match.shake = Math.max(match.shake || 0, 0.25);
+      match.crowdExcitement = Math.max(match.crowdExcitement || 0, 0.55);
       events.push({ type: "post" });
     }
   }

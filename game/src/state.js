@@ -55,7 +55,10 @@ export function createMatch(opts) {
     rng,
     mode: opts.mode, // "quick" | "cup"
     cupRound: opts.cupRound || 0,
+    cupResults: opts.cupResults || [], // finished cup rounds, for the bracket
+    cupRecorded: false,
     difficulty: opts.difficulty,
+    weather: opts.weather || "clear", // "clear" | "rain" | "floodlit"
     teamIdx: [opts.playerTeam, opts.opponentTeam],
     humanTeam: 0,
     teams,
@@ -65,6 +68,8 @@ export function createMatch(opts) {
     half: 1,
     clock: 0, // seconds of real play elapsed in this period
     periodLength: TIMING.halfSeconds,
+    addedReal: 0, // stoppage time accrued this period, real seconds
+    momentum: 0, // -1 (away pressure) .. +1 (home pressure)
     golden: false,
     phase: "kickoff", // kickoff | play | goal | replay | setpiece | halftime | pens | fulltime
     phaseT: 0,
@@ -88,11 +93,56 @@ export function createMatch(opts) {
     winner: null,
     ended: false,
     kickoffTeam: 0,
+    kickoffWait: TIMING.kickoffSeconds, // brisk after a goal, see resetKickoff
+    aimY: 0, // live shot aim while charging, for the aim arrow
+    passFlash: null, // { x, y, t, through } marker where the last pass is headed
+    trail: [], // recent ball positions for the speed streak
+    fx: [], // confetti particles after a goal
+    shake: 0, // small camera shake on goals and posts
+    crowdExcitement: 0, // 0..1, lifts the crowd after a goal or a big save
+    coach: { seen: {}, current: null, t: 0 }, // one-line first-touch hints
     camera: { x: PITCH.width / 2, y: PITCH.height / 2, zoom: 1, wide: 1 },
     paused: false,
     statsOpen: false,
     time: 0,
   };
+}
+
+// Stoppage time: goals and set pieces add real seconds to the period, capped,
+// and the clock shows them as 45+2 once regulation time is up.
+export function accrueAddedTime(match, seconds) {
+  match.addedReal = Math.min(TIMING.addedCapSeconds, (match.addedReal || 0) + seconds);
+  return match.addedReal;
+}
+
+export function periodEndReal(match) {
+  return match.periodLength + (match.addedReal || 0);
+}
+
+export function addedMinutes(match) {
+  const over = match.clock - match.periodLength;
+  if (over <= 0) return 0;
+  const minutesPerSecond = (match.golden ? 5 : 45) / match.periodLength;
+  return Math.max(1, Math.ceil(over * minutesPerSecond));
+}
+
+export function spawnGoalConfetti(match, scoringTeam) {
+  const gx = match.attackDir[scoringTeam] > 0 ? PITCH.width : 0;
+  const cy = PITCH.height / 2;
+  const colours = ["#ffd94d", "#ffffff", "#7ee787", "#ff8fa3", "#90caf9"];
+  for (let i = 0; i < 70; i++) {
+    const a = match.rng() * Math.PI * 2;
+    const sp = 3 + match.rng() * 9;
+    match.fx.push({
+      x: gx + (match.rng() - 0.5) * 4, y: cy + (match.rng() - 0.5) * 8,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2,
+      t: 0, life: 1.4 + match.rng() * 1.6,
+      colour: colours[i % colours.length], spin: match.rng() * 6.28,
+    });
+  }
+  if (match.fx.length > 220) match.fx.splice(0, match.fx.length - 220);
+  match.crowdExcitement = 1;
+  match.shake = Math.max(match.shake, 0.45);
 }
 
 export function onPitchPlayers(match, team) {
@@ -118,8 +168,11 @@ export function homeSpot(match, player) {
   return { x: fx * PITCH.width, y: player.home.y * PITCH.height };
 }
 
-export function resetKickoff(match, kickoffTeam) {
+export function resetKickoff(match, kickoffTeam, quick) {
   match.kickoffTeam = kickoffTeam;
+  match.kickoffWait = quick ? TIMING.quickKickoffSeconds : TIMING.kickoffSeconds;
+  match.passFlash = null;
+  match.trail = [];
   match.ball.x = PITCH.width / 2;
   match.ball.y = PITCH.height / 2;
   match.ball.vx = 0; match.ball.vy = 0; match.ball.z = 0; match.ball.vz = 0; match.ball.curve = 0;
@@ -149,12 +202,22 @@ export function resetKickoff(match, kickoffTeam) {
 
 export function clockLabel(match) {
   const periodMinutes = match.golden ? 5 : 45;
-  const frac = Math.min(1, match.clock / match.periodLength);
   const base = match.golden ? 90 : (match.half - 1) * 45;
+  const added = addedMinutes(match);
+  if (added > 0) return (base + periodMinutes) + "+" + added;
+  const frac = Math.min(1, match.clock / match.periodLength);
   const total = base + frac * periodMinutes;
   const m = Math.floor(total);
   const s = Math.floor((total - m) * 60);
   return m + ":" + String(s).padStart(2, "0");
+}
+
+export function clockIsLate(match) {
+  // Last five match-minutes of the period (or any added time): clock turns amber.
+  if (addedMinutes(match) > 0) return true;
+  const periodMinutes = match.golden ? 5 : 45;
+  const remaining = (1 - match.clock / match.periodLength) * periodMinutes;
+  return match.phase === "play" && remaining <= 5;
 }
 
 export function phaseLabel(match) {

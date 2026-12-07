@@ -1,6 +1,8 @@
-// Rendering: pre-drawn pitch markings, broadcast camera, players with readable kits, ball and replay.
+// Rendering: pre-drawn pitch markings, broadcast camera, players with readable
+// kits, weather and floodlights, pass lanes, shot aim, ball trail and replays.
 import { PITCH, TEAMS } from "./config.js";
 import { onPitchPlayers } from "./state.js";
+import { choosePassTarget, shotAimPoint } from "./rules.js";
 
 const PX = 12; // pixels per metre on the pre-rendered pitch
 let pitchCanvas = null;
@@ -121,6 +123,195 @@ function drawBall(g, view, canvas, ball, time) {
   g.beginPath(); g.arc(s.x, by, r * 0.28, 0, Math.PI * 2); g.fill();
 }
 
+function drawBallTrail(g, view, canvas, match) {
+  const trail = match.trail || [];
+  if (trail.length < 2) return;
+  g.lineCap = "round";
+  for (let i = 1; i < trail.length; i++) {
+    const a = worldToScreen(view, canvas, trail[i - 1].x, trail[i - 1].y);
+    const b = worldToScreen(view, canvas, trail[i].x, trail[i].y);
+    const fade = i / trail.length;
+    g.strokeStyle = "rgba(255,255,255," + (fade * 0.4).toFixed(3) + ")";
+    g.lineWidth = 1 + fade * 4;
+    g.beginPath();
+    g.moveTo(a.x, a.y - trail[i - 1].z * view.scale * 0.55);
+    g.lineTo(b.x, b.y - trail[i].z * view.scale * 0.55);
+    g.stroke();
+  }
+}
+
+// When you carry the ball, faint lanes show where J and L will go, so a move
+// can be shaped at a glance instead of guessed.
+function drawPassLanes(g, view, canvas, match, time) {
+  const carrier = match.ball.owner;
+  if (!carrier || carrier !== match.active || match.phase !== "play") return;
+  const from = worldToScreen(view, canvas, carrier.x, carrier.y);
+  const target = choosePassTarget(match, carrier, match.attackDir[carrier.team], 0, false);
+  if (target) {
+    const to = worldToScreen(view, canvas, target.x, target.y);
+    g.strokeStyle = "rgba(255,217,77,0.55)";
+    g.lineWidth = 2.5;
+    g.setLineDash([7, 6]);
+    g.lineDashOffset = -time * 30;
+    g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(to.x, to.y); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = "rgba(255,217,77,0.9)";
+    g.font = "bold 12px Arial"; g.textAlign = "center";
+    g.fillText("J", to.x, to.y - 14);
+    // Through-ball lane: into the space beyond the same runner.
+    const dir = match.attackDir[carrier.team];
+    const thru = worldToScreen(view, canvas,
+      Math.max(2, Math.min(PITCH.width - 2, target.x + dir * 7)), target.y);
+    g.strokeStyle = "rgba(126,231,135,0.5)";
+    g.setLineDash([3, 7]);
+    g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(thru.x, thru.y); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = "rgba(126,231,135,0.95)";
+    g.fillText("L", thru.x, thru.y - 14);
+  }
+}
+
+function drawShotAimArrow(g, view, canvas, match) {
+  const carrier = match.ball.owner;
+  if (!match.charging || !carrier || carrier !== match.active) return;
+  const aim = shotAimPoint(match, carrier, match.aimY || 0);
+  const from = worldToScreen(view, canvas, carrier.x, carrier.y);
+  const to = worldToScreen(view, canvas, aim.x, aim.y);
+  const charge = Math.max(0.08, match.charge);
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const reach = Math.min(len, 40 + charge * 150);
+  const ex = from.x + (dx / len) * reach, ey = from.y + (dy / len) * reach;
+  g.strokeStyle = charge > 0.75 ? "#e63946" : charge > 0.45 ? "#ffd94d" : "#7ee787";
+  g.lineWidth = 4; g.lineCap = "round";
+  g.beginPath(); g.moveTo(from.x, from.y); g.lineTo(ex, ey); g.stroke();
+  const a = Math.atan2(dy, dx);
+  g.beginPath();
+  g.moveTo(ex, ey);
+  g.lineTo(ex - Math.cos(a - 0.42) * 13, ey - Math.sin(a - 0.42) * 13);
+  g.lineTo(ex - Math.cos(a + 0.42) * 13, ey - Math.sin(a + 0.42) * 13);
+  g.closePath(); g.fillStyle = g.strokeStyle; g.fill();
+}
+
+function drawPassFlash(g, view, canvas, match) {
+  const f = match.passFlash;
+  if (!f || f.t > 0.9) return;
+  const s = worldToScreen(view, canvas, f.x, f.y);
+  const fade = 1 - f.t / 0.9;
+  g.strokeStyle = f.through ? "rgba(126,231,135," + fade.toFixed(2) + ")" : "rgba(255,217,77," + fade.toFixed(2) + ")";
+  g.lineWidth = 2.5;
+  g.beginPath(); g.arc(s.x, s.y, 8 + f.t * 22, 0, Math.PI * 2); g.stroke();
+}
+
+function drawStaminaRing(g, view, canvas, p, time) {
+  const s = worldToScreen(view, canvas, p.x, p.y);
+  const r = Math.max(7, 0.85 * view.scale) + 8;
+  g.strokeStyle = "rgba(0,0,0,0.35)"; g.lineWidth = 3.5;
+  g.beginPath(); g.arc(s.x, s.y, r, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = p.stamina > 0.5 ? "#7ee787" : p.stamina > 0.3 ? "#ffd94d" : "#e63946";
+  g.beginPath(); g.arc(s.x, s.y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.stamina); g.stroke();
+}
+
+function drawConfetti(g, view, canvas, match) {
+  for (const c of match.fx || []) {
+    const s = worldToScreen(view, canvas, c.x, c.y);
+    const fade = Math.max(0, 1 - c.t / c.life);
+    g.save();
+    g.translate(s.x, s.y);
+    g.rotate(c.spin + c.t * 5);
+    g.globalAlpha = fade;
+    g.fillStyle = c.colour;
+    g.fillRect(-3, -2, 6, 4);
+    g.restore();
+  }
+  g.globalAlpha = 1;
+}
+
+// Weather sits in two layers: a tint over the pitch, then rain in front.
+// The floodlit and sunlight looks are pre-rendered to one overlay canvas per
+// size, so a frame costs a single drawImage instead of five gradient fills.
+let overlayCache = { key: "", canvas: null };
+function weatherOverlay(canvas, weather) {
+  const key = canvas.width + "x" + canvas.height + ":" + weather;
+  if (overlayCache.key === key) return overlayCache.canvas;
+  const c = document.createElement("canvas");
+  c.width = canvas.width; c.height = canvas.height;
+  const g = c.getContext("2d");
+  if (weather === "floodlit") {
+    g.fillStyle = "rgba(8,16,48,0.28)";
+    g.fillRect(0, 0, c.width, c.height);
+    for (const [fx, fy] of [[0.08, 0.06], [0.92, 0.06], [0.08, 0.94], [0.92, 0.94]]) {
+      const x = c.width * fx, y = c.height * fy;
+      const pool = g.createRadialGradient(x, y, 10, x, y, c.width * 0.42);
+      pool.addColorStop(0, "rgba(255,244,190,0.20)");
+      pool.addColorStop(1, "rgba(255,244,190,0)");
+      g.fillStyle = pool;
+      g.fillRect(0, 0, c.width, c.height);
+    }
+    const centre = g.createRadialGradient(c.width / 2, c.height / 2, 40, c.width / 2, c.height / 2, c.width * 0.55);
+    centre.addColorStop(0, "rgba(255,250,220,0.10)");
+    centre.addColorStop(1, "rgba(10,16,40,0.22)");
+    g.fillStyle = centre;
+    g.fillRect(0, 0, c.width, c.height);
+  } else {
+    const sun = g.createLinearGradient(0, 0, 0, c.height);
+    sun.addColorStop(0, "rgba(255,246,200,0.08)");
+    sun.addColorStop(1, "rgba(255,246,200,0)");
+    g.fillStyle = sun;
+    g.fillRect(0, 0, c.width, c.height);
+  }
+  overlayCache = { key, canvas: c };
+  return c;
+}
+
+function drawWeatherTint(g, canvas, match) {
+  if (match.weather === "rain") {
+    g.fillStyle = "rgba(70,100,140,0.16)";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+  } else {
+    g.drawImage(weatherOverlay(canvas, match.weather), 0, 0);
+  }
+}
+
+function drawRainFront(g, canvas, match, time) {
+  if (match.weather !== "rain") return;
+  g.strokeStyle = "rgba(200,225,255,0.4)";
+  g.lineWidth = 1.4;
+  g.beginPath();
+  const drops = 110;
+  for (let i = 0; i < drops; i++) {
+    const seed = i * 137.5;
+    const x = ((seed * 7.3 + time * 260) % (canvas.width + 60)) - 30;
+    const y = ((seed * 3.1 + time * 640) % (canvas.height + 40)) - 20;
+    g.moveTo(x, y);
+    g.lineTo(x - 4, y + 13);
+  }
+  g.stroke();
+  // Splash rings where drops land.
+  g.strokeStyle = "rgba(200,225,255,0.35)";
+  for (let i = 0; i < 14; i++) {
+    const phase = (time * 1.4 + i * 0.37) % 1;
+    const x = ((i * 271.3) % canvas.width);
+    const y = ((i * 173.7) % canvas.height);
+    g.beginPath();
+    g.ellipse(x, y, 3 + phase * 9, 1.5 + phase * 4, 0, 0, Math.PI * 2);
+    g.stroke();
+  }
+}
+
+function drawCrowdBounce(g, canvas, match, time) {
+  const lift = match.crowdExcitement || 0;
+  if (lift < 0.04) return;
+  const shades = ["#e9ecef", "#ffd94d", "#ff8fa3", "#90caf9", "#f1f3f5"];
+  for (let i = 0; i < 90; i++) {
+    const x = (i / 90) * canvas.width + ((i * 37) % 11);
+    const bounce = Math.abs(Math.sin(time * 9 + i * 1.7)) * 7 * lift;
+    g.fillStyle = shades[i % shades.length];
+    g.fillRect(x, 6 - bounce * 0.4, 4, 4);
+    g.fillRect(x, canvas.height - 12 + bounce * 0.4, 4, 4);
+  }
+}
+
 function drawPlayer(g, view, canvas, p, kit, time, isActive, isCarrier) {
   const s = worldToScreen(view, canvas, p.x, p.y);
   const r = Math.max(7, 0.85 * view.scale);
@@ -177,9 +368,14 @@ export function drawScene(g, canvas, match, view, time, replayFrame) {
   const tl = worldToScreen(view, canvas, -margin, -margin);
   const w = (PITCH.width + margin * 2) * view.scale;
   const h = (PITCH.height + margin * 2) * view.scale;
-  g.fillStyle = "#14532d";
+  g.fillStyle = match.weather === "floodlit" ? "#0a1f3d" : "#14532d";
   g.fillRect(0, 0, canvas.width, canvas.height);
+  // A whisper of camera shake on goals and posts, never enough to lose the ball.
+  const shakeAmp = (match.shake || 0) * 5;
+  g.save();
+  if (shakeAmp > 0.2) g.translate(Math.sin(time * 55) * shakeAmp, Math.cos(time * 47) * shakeAmp * 0.7);
   g.drawImage(pitchCanvas, tl.x, tl.y, w, h);
+  drawWeatherTint(g, canvas, match);
 
   const kits = [TEAMS[match.teamIdx[0]], TEAMS[match.teamIdx[1]]];
   const kitFor = (p) => (p.role === "GK" ? { ...kits[p.team], shirt: kits[p.team].gk } : kits[p.team]);
@@ -188,6 +384,8 @@ export function drawScene(g, canvas, match, view, time, replayFrame) {
     const sorted = [...replayFrame.players].sort((a, b) => a.y - b.y);
     for (const p of sorted) drawPlayer(g, view, canvas, p, kitFor(p), time, false, false);
     drawBall(g, view, canvas, replayFrame.ball, time);
+    drawRainFront(g, canvas, match, time);
+    g.restore();
     // Letterbox bars for the replay look.
     g.fillStyle = "rgba(0,0,0,0.85)";
     g.fillRect(0, 0, canvas.width, canvas.height * 0.07);
@@ -195,11 +393,19 @@ export function drawScene(g, canvas, match, view, time, replayFrame) {
     return;
   }
 
+  drawPassLanes(g, view, canvas, match, time);
+  drawPassFlash(g, view, canvas, match);
   const all = [0, 1].flatMap((t) => onPitchPlayers(match, t)).sort((a, b) => a.y - b.y);
   for (const p of all) {
     drawPlayer(g, view, canvas, p, kitFor(p), time, p === match.active, match.ball.owner === p);
   }
+  if (match.active && !match.titleMode) drawStaminaRing(g, view, canvas, match.active, time);
+  drawShotAimArrow(g, view, canvas, match);
+  drawBallTrail(g, view, canvas, match);
   drawBall(g, view, canvas, match.ball, time);
+  drawConfetti(g, view, canvas, match);
+  drawRainFront(g, canvas, match, time);
+  drawCrowdBounce(g, canvas, match, time);
 
   // Penalty aim marker.
   if ((match.phase === "pens" && match.pens && match.pens.state === "aim") || match.phase === "penalty") {
@@ -220,4 +426,5 @@ export function drawScene(g, canvas, match, view, time, replayFrame) {
     g.strokeStyle = "rgba(255,255,255,0.8)"; g.lineWidth = 2;
     g.beginPath(); g.arc(s.x, s.y, 16 + Math.sin(time * 4) * 3, 0, Math.PI * 2); g.stroke();
   }
+  g.restore();
 }

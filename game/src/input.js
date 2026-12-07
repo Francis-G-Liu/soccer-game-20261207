@@ -5,6 +5,7 @@ export const input = {
   pass: false, through: false, shoot: false, sprint: false, tackle: false,
   passPressed: false, throughPressed: false, tacklePressed: false, shootReleased: false,
   pausePressed: false, statsPressed: false, mutePressed: false, anyPressed: false,
+  enterPressed: false, helpPressed: false,
   aimX: 0, aimY: 0, // penalty aim
   usingTouch: false,
 };
@@ -30,6 +31,8 @@ function onKeyDown(e) {
     }
     if (k === "p" || k === "escape") input.pausePressed = true;
     if (k === "m") input.mutePressed = true;
+    if (k === "enter") input.enterPressed = true;
+    if (k === "h") input.helpPressed = true;
     input.anyPressed = true;
   }
   keys.add(k);
@@ -136,6 +139,8 @@ export function consumeEdges() {
   input.pausePressed = false;
   input.statsPressed = false;
   input.mutePressed = false;
+  input.enterPressed = false;
+  input.helpPressed = false;
   input.anyPressed = false;
   slideArmed = false;
 }

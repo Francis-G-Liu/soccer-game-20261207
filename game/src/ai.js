@@ -4,13 +4,27 @@ import { onPitchPlayers, homeSpot, goalX, ownGoalX } from "./state.js";
 import { movePlayerToward, dist, predictBall, ballSpeed } from "./physics.js";
 import { doPass, doShoot, tryTackle, nearestPlayer, openness } from "./rules.js";
 
+// How hard a side chases the game: trailing late pushes the whole block up
+// and adds a presser; leading late drops it deeper to protect the box.
+export function teamUrgency(match, team) {
+  const diff = match.score[team] - match.score[1 - team];
+  const frac = Math.min(1, match.clock / Math.max(1, match.periodLength));
+  const late = match.half === 2 || match.golden ? frac : frac * 0.35;
+  let u = 0;
+  if (diff < 0) u = Math.min(1, 0.3 + late * 0.8 + (-diff - 1) * 0.2);
+  else if (diff > 0) u = -Math.min(1, late * 0.85);
+  return u;
+}
+
 function shapeSpot(match, p) {
   // Home spot pulled toward the ball so the whole team shifts as one block.
   const home = homeSpot(match, p);
   const bx = match.ball.x, by = match.ball.y;
   const pull = p.role === "GK" ? 0 : 0.3;
   const teamHas = match.ball.owner && match.ball.owner.team === p.team;
-  const push = teamHas ? match.attackDir[p.team] * 9 : -match.attackDir[p.team] * 2;
+  const urgency = p.team === match.humanTeam ? 0 : teamUrgency(match, p.team);
+  const push = (teamHas ? match.attackDir[p.team] * 9 : -match.attackDir[p.team] * 2)
+    + match.attackDir[p.team] * urgency * 9;
   return {
     x: home.x + (bx - PITCH.width / 2) * pull + push,
     y: home.y + (by - PITCH.height / 2) * pull * 0.8,
@@ -59,15 +73,17 @@ function carrierDecision(match, p, diff) {
     return;
   }
   if (pressured || match.rng() < 0.22 * diff.aiReact) {
-    const through = match.rng() < 0.42 && dGoal > 16;
+    const through = match.rng() < diff.throughRate && dGoal > 16;
     doPass(match, p, match.attackDir[p.team], (match.rng() - 0.5) * 0.8, through);
     return;
   }
-  // Dribble toward goal, veering away from the nearest defender.
+  // Dribble toward goal, veering away from the nearest defender. Stronger
+  // levels step past the challenge instead of running into it.
   let tx = gx, ty = cy + (p.y < cy ? -3 : 3);
   if (nearOpp) {
     const away = dist(p.x, p.y, nearOpp.x, nearOpp.y);
-    if (away < 5) { tx = p.x + (p.x - nearOpp.x) * 1.2 + match.attackDir[p.team] * 7; ty = p.y + (p.y - nearOpp.y) * 1.2; }
+    const veer = 0.7 + diff.aiReact * 0.8;
+    if (away < 5) { tx = p.x + (p.x - nearOpp.x) * veer + match.attackDir[p.team] * 7; ty = p.y + (p.y - nearOpp.y) * veer; }
   }
   p.target = { x: tx, y: ty };
 }
@@ -79,11 +95,14 @@ export function updateAI(match, dt) {
   for (const team of [0, 1]) {
     const players = onPitchPlayers(match, team);
     const isHumanTeam = team === match.humanTeam;
-    // Pressers: the two closest outfielders to the ball when defending.
+    // Pressers: the closest outfielders to the ball when defending. Your
+    // team-mates always send two; the computer sends 1, 2 or 3 by level,
+    // plus one more when it is chasing the game late on.
     const sorted = [...players].filter((p) => p.role !== "GK")
       .sort((a, c) => dist(a.x, a.y, b.x, b.y) - dist(c.x, c.y, b.x, b.y));
-    const pressCount = Math.round(2 * diff.press);
-    const pressers = new Set(sorted.slice(0, Math.max(1, pressCount)));
+    let pressCount = isHumanTeam ? 2 : diff.pressers;
+    if (!isHumanTeam && teamUrgency(match, team) > 0.5) pressCount += 1;
+    const pressers = new Set(sorted.slice(0, Math.max(1, Math.min(4, pressCount))));
     const chaser = sorted[0];
 
     for (const p of players) {
@@ -115,8 +134,10 @@ export function updateAI(match, dt) {
 
       if (owner === p) {
         // AI ball carrier (the human team's carrier is match.active, handled in main).
-        if (p.aiThink <= 0) { p.aiThink = 0.22 + match.rng() * 0.25; carrierDecision(match, p, diff); }
-        if (b.owner === p) movePlayerToward(p, p.target.x || goalX(match, team), p.target.y || PITCH.height / 2, dt, speedScale * (p.stamina > 0.3 ? 1.05 : 0.88));
+        // Decision speed is part of the difficulty: Casual hesitates, World Class snaps.
+        if (p.aiThink <= 0) { p.aiThink = (0.22 + match.rng() * 0.25) * (isHumanTeam ? 1 : diff.think); carrierDecision(match, p, diff); }
+        const tired = isHumanTeam ? 0.88 : diff.tiredSpeed;
+        if (b.owner === p) movePlayerToward(p, p.target.x || goalX(match, team), p.target.y || PITCH.height / 2, dt, speedScale * (p.stamina > 0.3 ? 1.05 : tired));
         continue;
       }
 
@@ -144,8 +165,9 @@ export function updateAI(match, dt) {
         if (pressers.has(p)) {
           movePlayerToward(p, owner.x, owner.y, dt, speedScale * (p.stamina > 0.25 ? 1.0 : 0.85));
           if (dist(p.x, p.y, owner.x, owner.y) < 2.4 && p.aiThink <= 0) {
-            p.aiThink = 0.9;
-            const slide = match.rng() < 0.18 * diff.press;
+            p.aiThink = 0.9 * (isHumanTeam ? 1 : diff.think);
+            const slideRate = isHumanTeam ? 1 : diff.tackleRate;
+            const slide = match.rng() < 0.18 * diff.press * slideRate;
             tryTackle(match, p, slide);
           }
         } else {

@@ -39,17 +39,42 @@ export const FORMATION = [
 export const FIRST_NAMES = ["Ari", "Ben", "Cato", "Dev", "Elif", "Finn", "Gaia", "Hugo", "Ines", "Jude", "Kira", "Lars", "Mina", "Noel", "Ola", "Piotr", "Rhea", "Silas", "Tara", "Umar", "Vera", "Wren", "Yara", "Zane"];
 export const LAST_NAMES = ["Marsh", "Kade", "Orr", "Bell", "Frost", "Hale", "Ivers", "Lund", "Moss", "Nair", "Oslo", "Pike", "Renn", "Sato", "Vale", "Wick", "Yule", "Brandt", "Corvin", "Dell"];
 
+// Three clearly different opponents: how many men press, how fast they decide,
+// how often they slide, and how far the keeper reaches all change with the level.
 export const DIFFICULTY = [
-  { label: "Casual", aiSpeed: 0.86, aiReact: 0.55, aiShoot: 0.55, gkSkill: 0.55, press: 0.6 },
-  { label: "Pro", aiSpeed: 0.97, aiReact: 0.8, aiShoot: 0.75, gkSkill: 0.72, press: 0.85 },
-  { label: "World Class", aiSpeed: 1.05, aiReact: 1.0, aiShoot: 0.92, gkSkill: 0.88, press: 1.1 },
+  {
+    label: "Casual", aiSpeed: 0.84, aiReact: 0.5, aiShoot: 0.5, gkSkill: 0.5, press: 0.55,
+    pressers: 1, think: 1.55, throughRate: 0.24, tackleRate: 0.6, gkReach: 0.8, tiredSpeed: 0.8,
+    desc: "Learn the ropes: one gentle presser, time on the ball, and a keeper you can beat.",
+  },
+  {
+    label: "Pro", aiSpeed: 0.97, aiReact: 0.8, aiShoot: 0.75, gkSkill: 0.72, press: 0.85,
+    pressers: 2, think: 1.0, throughRate: 0.42, tackleRate: 1.0, gkReach: 1.0, tiredSpeed: 0.88,
+    desc: "A real contest: a two-man press, through balls into space, and a keeper who reads the angle.",
+  },
+  {
+    label: "World Class", aiSpeed: 1.06, aiReact: 1.0, aiShoot: 0.94, gkSkill: 0.9, press: 1.15,
+    pressers: 3, think: 0.68, throughRate: 0.58, tackleRate: 1.35, gkReach: 1.25, tiredSpeed: 0.95,
+    desc: "Relentless: a three-man press, instant decisions, hard tackling, and a keeper who owns his box.",
+  },
+];
+
+// Match-day conditions. Rain makes the ball run and turns slippery; floodlights
+// are a night final under lights. Chosen on the title screen and remembered.
+export const WEATHERS = [
+  { id: "clear", label: "Clear Day", chip: "Clear", desc: "Dry pitch, true bounce." },
+  { id: "rain", label: "Light Rain", chip: "Rain", desc: "Slick surface: the ball runs on, turns slide, legs tire faster." },
+  { id: "floodlit", label: "Floodlit Night", chip: "Night", desc: "Evening kick-off under the lights." },
 ];
 
 export const TIMING = {
   halfSeconds: 90, // real seconds per half; the clock shows 45 minutes per half
   goldenSeconds: 30,
-  replaySeconds: 4.5,
-  bannerSeconds: 2.2,
+  replaySeconds: 3.4, // skippable; a quick restart follows every goal
+  bannerSeconds: 1.9,
+  kickoffSeconds: 1.0,
+  quickKickoffSeconds: 0.55, // after a goal the restart is brisk
+  addedCapSeconds: 9, // most added (stoppage) time a period can accrue, real seconds
 };
 
 export const LIMITS = {

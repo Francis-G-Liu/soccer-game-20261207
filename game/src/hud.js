@@ -1,6 +1,7 @@
-// HUD and screens: scorebar, banners, live stats, lineups, substitutions and end-of-match panels.
-import { TEAMS } from "./config.js";
-import { clockLabel, phaseLabel, onPitchPlayers, subsLeft } from "./state.js";
+// HUD and screens: scorebar with added time and momentum, coach hints, cup
+// bracket, banners, live stats, lineups, substitutions and end panels.
+import { TEAMS, DIFFICULTY, WEATHERS } from "./config.js";
+import { clockLabel, phaseLabel, onPitchPlayers, subsLeft, clockIsLate, addedMinutes } from "./state.js";
 import { applySubstitution } from "./rules.js";
 
 const el = (id) => document.getElementById(id);
@@ -8,12 +9,99 @@ const el = (id) => document.getElementById(id);
 export function show(id) { el(id).classList.remove("hidden"); }
 export function hide(id) { el(id).classList.add("hidden"); }
 
+export function weatherChip(weather) {
+  const w = WEATHERS.find((x) => x.id === weather);
+  return w ? w.chip : "Clear";
+}
+
 export function updateScorebar(match) {
   el("sb-home").textContent = TEAMS[match.teamIdx[0]].short;
   el("sb-away").textContent = TEAMS[match.teamIdx[1]].short;
   el("sb-score").textContent = match.score[0] + " – " + match.score[1];
-  el("sb-clock").textContent = clockLabel(match);
-  el("sb-phase").textContent = phaseLabel(match) + (match.mode === "cup" ? " · " + ["Quarter-final", "Semi-final", "Final"][match.cupRound] : "");
+  const clock = el("sb-clock");
+  clock.textContent = clockLabel(match);
+  clock.classList.toggle("late", clockIsLate(match));
+  const added = addedMinutes(match);
+  el("sb-phase").textContent = phaseLabel(match)
+    + (added > 0 ? " · +" + added + " added" : "")
+    + (match.mode === "cup" ? " · " + ["Quarter-final", "Semi-final", "Final"][match.cupRound] : "");
+  el("sb-weather").textContent = weatherChip(match.weather);
+  updateMomentumBar(match);
+}
+
+// Momentum bar: fills from the centre toward the side applying pressure.
+export function updateMomentumBar(match) {
+  const fill = el("momentum-fill");
+  if (!fill) return;
+  const m = Math.max(-1, Math.min(1, match.momentum || 0));
+  const half = Math.abs(m) * 50;
+  fill.style.left = (m >= 0 ? 50 : 50 - half) + "%";
+  fill.style.width = half + "%";
+  fill.style.background = m >= 0 ? TEAMS[match.teamIdx[0]].shirt : TEAMS[match.teamIdx[1]].shirt;
+  el("momentum-home").textContent = TEAMS[match.teamIdx[0]].short;
+  el("momentum-away").textContent = TEAMS[match.teamIdx[1]].short;
+}
+
+// Coach hints: one short line the first time each situation happens.
+export function showCoachHint(match, id, text, persistentSeen) {
+  const coach = match.coach;
+  if (!coach || coach.seen[id]) return false;
+  if (persistentSeen && persistentSeen(id) && id !== "stamina-low") { coach.seen[id] = true; return false; }
+  coach.seen[id] = true;
+  coach.current = { id, text };
+  coach.t = 0;
+  return true;
+}
+
+export function updateCoach(match, dt, onSeen) {
+  const node = el("coach");
+  const coach = match.coach;
+  if (!coach || !coach.current || match.titleMode) { node.classList.add("hidden"); return; }
+  coach.t += dt;
+  if (coach.t > 5.5) {
+    if (onSeen) onSeen(coach.current.id);
+    coach.current = null;
+    node.classList.add("hidden");
+    return;
+  }
+  node.classList.remove("hidden");
+  el("coach-text").textContent = coach.current.text;
+  node.style.opacity = coach.t > 4.7 ? String(Math.max(0, 1 - (coach.t - 4.7) / 0.8)) : "1";
+}
+
+export function setDifficultyDescription(diffIdx) {
+  const node = el("diff-desc");
+  if (node) node.textContent = DIFFICULTY[diffIdx].desc;
+}
+
+// Cup bracket: three rows, finished rounds ticked with their scores.
+export function renderCupBracket(containerId, rows) {
+  const wrap = el(containerId);
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  const title = document.createElement("h3");
+  title.textContent = "Harbourlight Cup bracket";
+  wrap.appendChild(title);
+  for (const row of rows) {
+    const div = document.createElement("div");
+    div.className = "bracket-row " + row.state;
+    const round = document.createElement("span");
+    round.className = "bracket-round";
+    round.textContent = row.name;
+    const fixture = document.createElement("span");
+    fixture.className = "bracket-fixture";
+    const mine = TEAMS[row.playerTeam] ? TEAMS[row.playerTeam].short : "YOU";
+    const theirs = row.opponentTeam !== null && TEAMS[row.opponentTeam] ? TEAMS[row.opponentTeam].short : "TBC";
+    fixture.textContent = mine + " vs " + theirs;
+    const result = document.createElement("span");
+    result.className = "bracket-result";
+    if (row.score) result.textContent = (row.won ? "Won " : "Lost ") + row.score[0] + "–" + row.score[1];
+    else result.textContent = row.state === "current" ? "Up next" : "—";
+    div.appendChild(round);
+    div.appendChild(fixture);
+    div.appendChild(result);
+    wrap.appendChild(div);
+  }
 }
 
 export function updateBanner(match, dt) {
@@ -137,7 +225,7 @@ export function refreshSubs(match, onDone) {
   }
 }
 
-export function fillEndScreen(match) {
+export function fillEndScreen(match, bracketRows) {
   const humanWon = match.winner === match.humanTeam;
   const pens = match.pensScore[0] + match.pensScore[1] > 0;
   el("end-title").textContent = match.mode === "cup" && match.cupRound === 2 && humanWon ? "CHAMPIONS!" : "Full Time";
@@ -145,6 +233,10 @@ export function fillEndScreen(match) {
     TEAMS[match.teamIdx[0]].name + " " + match.score[0] + " – " + match.score[1] + " " + TEAMS[match.teamIdx[1]].name +
     (pens ? "  (pens " + match.pensScore[0] + " – " + match.pensScore[1] + ")" : "");
   fillTable(el("end-stats"), statsRows(match));
+  const w = WEATHERS.find((x) => x.id === match.weather);
+  el("end-conditions").textContent = "Conditions: " + (w ? w.label : "Clear Day")
+    + " · Difficulty: " + DIFFICULTY[match.difficulty].label
+    + (match.golden ? " · decided in golden goal" : "");
   let note = humanWon ? "You win the match." : "Defeat this time.";
   if (match.mode === "cup") {
     note += humanWon
@@ -153,6 +245,12 @@ export function fillEndScreen(match) {
   }
   el("end-note").textContent = note;
   el("end-next-btn").textContent = match.mode === "cup" && humanWon && match.cupRound < 2 ? "Next Round" : "Continue";
+  if (match.mode === "cup" && bracketRows) {
+    show("end-bracket");
+    renderCupBracket("end-bracket", bracketRows);
+  } else {
+    hide("end-bracket");
+  }
 }
 
 export function updatePensUi(match) {

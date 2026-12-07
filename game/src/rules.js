@@ -1,6 +1,6 @@
 // Rules: passes, shots, tackles, fouls and cards, offside, set pieces, goals and period flow.
-import { PITCH, TIMING } from "./config.js";
-import { onPitchPlayers, allOnPitch, goalX, ownGoalX, resetKickoff, subsLeft } from "./state.js";
+import { PITCH, TIMING, DIFFICULTY } from "./config.js";
+import { onPitchPlayers, allOnPitch, goalX, ownGoalX, resetKickoff, subsLeft, accrueAddedTime, spawnGoalConfetti } from "./state.js";
 import { kickBall, dist, ballSpeed } from "./physics.js";
 import { sfx } from "./audio.js";
 
@@ -18,6 +18,24 @@ export function openness(match, p) {
   let md = 1e9;
   for (const o of onPitchPlayers(match, 1 - p.team)) md = Math.min(md, dist(p.x, p.y, o.x, o.y));
   return md;
+}
+
+// Momentum is a simple pressure meter: shots and goals push it toward the
+// attacking side, possession and territory drift it between events.
+export function pushMomentum(match, team, amount) {
+  const sign = team === 0 ? 1 : -1;
+  match.momentum = Math.max(-1, Math.min(1, (match.momentum || 0) + sign * amount));
+  return match.momentum;
+}
+
+export function shotAimPoint(match, shooter, aimY) {
+  // Where a shot from here is headed, shared by the shooter and the aim arrow.
+  const gx = goalX(match, shooter.team);
+  const cy = PITCH.height / 2;
+  const side = shooter.y < cy ? 1 : -1;
+  let ty = cy + side * PITCH.goalHalf * 0.72 + (aimY || 0) * 2.2;
+  ty = Math.max(cy - PITCH.goalHalf - 1.6, Math.min(cy + PITCH.goalHalf + 1.6, ty));
+  return { x: gx, y: ty };
 }
 
 function offsideLineX(match, attackingTeam) {
@@ -67,6 +85,7 @@ export function doPass(match, passer, aimX, aimY, through) {
   recordPassForOffside(match, passer, target);
   kickBall(match, passer, tx - passer.x, ty - passer.y, power, through ? 0.05 : 0.12, 0);
   match.ball.intended = target;
+  match.passFlash = { x: tx, y: ty, t: 0, through: !!through };
   match.stats[passer.team].passes++;
   sfx.pass();
   return true;
@@ -99,18 +118,16 @@ export function checkOffsideTouch(match, player) {
 
 export function doShoot(match, shooter, power, curl, aimY) {
   const gx = goalX(match, shooter.team);
-  const cy = PITCH.height / 2;
   const dir = match.attackDir[shooter.team];
   // Aim at the far corner, shifted by the player's aim input.
-  const side = shooter.y < cy ? 1 : -1;
-  let ty = cy + side * PITCH.goalHalf * 0.72 + (aimY || 0) * 2.2;
-  ty = Math.max(cy - PITCH.goalHalf - 1.6, Math.min(cy + PITCH.goalHalf + 1.6, ty));
+  const ty = shotAimPoint(match, shooter, aimY).y;
   const d = dist(shooter.x, shooter.y, gx, ty);
   const lift = power > 0.55 ? (power - 0.5) * 0.9 : 0.08;
   kickBall(match, shooter, gx + dir * 1.5 - shooter.x, ty - shooter.y, 0.35 + power * 0.65, lift, curl || 0);
   match.ball.shotBy = shooter;
   match.ball.shotTeam = shooter.team;
   match.stats[shooter.team].shots++;
+  pushMomentum(match, shooter.team, 0.3);
   sfx.kick(power);
   return d;
 }
@@ -209,6 +226,7 @@ export function startSetpiece(match, kind, team, x, y) {
     ? onPitchPlayers(match, team).find((p) => p.role === "GK")
     : nearestPlayer(match, team, match.ball.x, match.ball.y, null);
   match.setpiece = { kind, team, taker, ready: false };
+  accrueAddedTime(match, kind === "corner" ? 0.9 : 0.6);
   if (kind === "corner") match.stats[team].corners++;
   if (kind === "offside") showBanner(match, "OFFSIDE", "Free kick to the defence");
 }
@@ -224,6 +242,7 @@ export function startPenalty(match, team) {
   const shooter = nearestPlayer(match, team, match.ball.x, match.ball.y, null);
   const gk = onPitchPlayers(match, 1 - team).find((p) => p.role === "GK");
   match.setpiece = { kind: "penalty", team, taker: shooter, gk, aimed: false };
+  accrueAddedTime(match, 1.2);
   showBanner(match, "PENALTY", "Foul in the box");
   sfx.whistle(1);
 }
@@ -258,6 +277,9 @@ export function onGoal(match, scoringTeam) {
   match.stats[scoringTeam].onTarget++;
   const scorer = match.ball.shotBy;
   match.scorer = scorer;
+  accrueAddedTime(match, 2.2);
+  pushMomentum(match, scoringTeam, 0.45);
+  spawnGoalConfetti(match, scoringTeam);
   sfx.goal();
   sfx.whistle(1);
   showBanner(match, "GOAL!", (scorer ? scorer.name + " scores" : "It is in") + " — " + match.score[0] + " : " + match.score[1]);
@@ -308,6 +330,7 @@ export function endPeriod(match) {
   if (!match.golden) {
     match.golden = true;
     match.clock = 0;
+    match.addedReal = 0;
     match.periodLength = TIMING.goldenSeconds;
     showBanner(match, "GOLDEN GOAL", "Next goal wins — or penalties");
     resetKickoff(match, 1);
@@ -319,6 +342,7 @@ export function endPeriod(match) {
 export function startSecondHalf(match) {
   match.half = 2;
   match.clock = 0;
+  match.addedReal = 0;
   match.periodLength = TIMING.halfSeconds;
   match.attackDir = [-match.attackDir[0], -match.attackDir[1]];
   for (const t of [0, 1]) for (const p of match.teams[t].players) p.stamina = Math.min(1, p.stamina + 0.25);
@@ -370,14 +394,17 @@ export function tryGainPossession(match, player) {
   const sp = ballSpeed(b);
   const isShot = b.shotTeam !== undefined && b.shotTeam !== player.team && sp > 13;
   if (player.role === "GK" && isShot) {
-    // Goalkeeper save: parry or catch depending on pace and placement.
+    // Goalkeeper save: parry or catch depending on pace and placement. The
+    // computer keeper's reach grows with difficulty; yours stays honest.
     const gx = ownGoalX(match, player.team);
     const tToGoal = Math.abs(gx - b.x) / Math.max(4, Math.abs(b.vx));
     const predY = b.y + b.vy * tToGoal;
-    const reachY = 2.2 + player.stamina;
+    const reachScale = player.team === match.humanTeam ? 1 : DIFFICULTY[match.difficulty].gkReach;
+    const reachY = (2.2 + player.stamina) * reachScale;
     if (Math.abs(predY - player.y) < reachY && b.z < 2.4) {
       player.diveT = 0.6;
       player.diveDir = Math.sign(predY - player.y) || 1;
+      match.crowdExcitement = Math.max(match.crowdExcitement || 0, 0.7);
       sfx.save();
       if (sp < 19 || match.rng() < 0.45) {
         b.owner = player; b.vx = 0; b.vy = 0; b.shotTeam = undefined;

@@ -1,7 +1,10 @@
 // Screenshot staging and the built-in self-test: deterministic scenes for shots, scripted checks for validation.
-import { PITCH } from "./config.js";
-import { onPitchPlayers, resetKickoff } from "./state.js";
-import { showBanner, onGoal, awardFoul, endPeriod, startSecondHalf, finishMatch } from "./rules.js";
+import { PITCH, DIFFICULTY } from "./config.js";
+import { onPitchPlayers, resetKickoff, accrueAddedTime, addedMinutes, clockLabel, spawnGoalConfetti, periodEndReal } from "./state.js";
+import { showBanner, onGoal, awardFoul, endPeriod, startSecondHalf, finishMatch, pushMomentum, doShoot } from "./rules.js";
+import { applyWeatherToPhysics, weatherFactors } from "./physics.js";
+import { loadSettings, saveSettings, startCupRun, recordCupResult, cupBracketRows } from "./settings.js";
+import { teamUrgency } from "./ai.js";
 
 function place(match, team, role, x, y, nth) {
   const list = onPitchPlayers(match, team).filter((p) => p.role === role);
@@ -24,10 +27,13 @@ export function stageShot(match, kind) {
     match.half = 2;
     match.clock = 18; // shows about 63 minutes
     match.score = [1, 1];
+    match.weather = "clear";
+    match.momentum = 0.5;
     match.stats[0] = { shots: 6, onTarget: 3, fouls: 4, corners: 2, possession: 420, passes: 88, tackles: 9 };
     match.stats[1] = { shots: 5, onTarget: 2, fouls: 5, corners: 1, possession: 380, passes: 76, tackles: 11 };
     // An attack building through midfield, wide camera so both goals read at a glance.
     const carrier = place(match, 0, "CM", 52, 30, 0);
+    carrier.stamina = 0.72;
     place(match, 0, "ST", 64, 26, 0);
     place(match, 0, "ST", 62, 42, 1);
     place(match, 0, "LM", 55, 12, 0);
@@ -40,6 +46,8 @@ export function stageShot(match, kind) {
     match.ball.x = 53.2; match.ball.y = 30.4;
     match.ball.owner = carrier;
     match.active = carrier;
+    match.coach.current = { id: "first-possession", text: "You have the ball — J pass · L through ball · hold K to shoot. Follow the gold lane." };
+    match.coach.t = 0.2;
     match.camera.x = PITCH.width / 2; match.camera.y = PITCH.height / 2; match.camera.wide = 1;
     showBanner(match, "", "");
     match.banner = null;
@@ -52,6 +60,8 @@ export function stageShot(match, kind) {
     match.half = 2;
     match.clock = 40;
     match.score = [2, 1];
+    match.weather = "floodlit";
+    match.momentum = 0.85;
     const scorer = place(match, 0, "ST", 96, 36, 0);
     place(match, 0, "ST", 90, 28, 1);
     place(match, 0, "CM", 84, 40, 0);
@@ -62,11 +72,21 @@ export function stageShot(match, kind) {
     match.ball.owner = null;
     match.ball.shotBy = scorer;
     match.scorer = scorer;
+    match.trail = [
+      { x: 97.5, y: 35.9, z: 0.2 }, { x: 99.5, y: 35.7, z: 0.4 },
+      { x: 101.5, y: 35.5, z: 0.55 }, { x: 103.5, y: 35.4, z: 0.6 },
+    ];
+    spawnGoalConfetti(match, 0);
+    for (const c of match.fx) { c.t = 0.35; c.x += c.vx * 0.35; c.y += c.vy * 0.35; }
+    match.shake = 0;
     match.camera.x = 88; match.camera.y = 34; match.camera.wide = 0;
     showBanner(match, "GOAL!", scorer.name + " scores — 2 : 1");
     return;
   }
   if (kind === "end") {
+    match.mode = "cup";
+    match.cupRound = 2;
+    match.weather = "floodlit";
     match.half = 2;
     match.clock = 90;
     match.score = [2, 1];
@@ -154,9 +174,46 @@ export function runAutotest(api) {
     match.clock = match.periodLength;
     endPeriod(match);
     check("golden-goal draw goes to penalties", match.phase === "pens", match.phase);
+    // --- v4 checks: settings, weather, added time, momentum, coach, bracket ---
+    const saved = loadSettings();
+    saved.weather = "rain"; saved.diff = 2; saved.muted = true;
+    saveSettings(saved);
+    const reloaded = loadSettings();
+    check("settings round-trip", reloaded.weather === "rain" && reloaded.diff === 2 && reloaded.muted === true, reloaded.weather + "/" + reloaded.diff);
+    applyWeatherToPhysics("rain");
+    const wet = weatherFactors().friction;
+    applyWeatherToPhysics("clear");
+    check("rain slicks the pitch", wet < weatherFactors().friction, String(wet));
+    check("difficulty tiers differ", DIFFICULTY[0].pressers < DIFFICULTY[1].pressers && DIFFICULTY[1].pressers < DIFFICULTY[2].pressers
+      && DIFFICULTY[0].gkReach < DIFFICULTY[2].gkReach && DIFFICULTY[0].think > DIFFICULTY[2].think, DIFFICULTY.map((d) => d.pressers).join(","));
+    api.startMatch({ mode: "quick", difficulty: 1, playerTeam: 0, opponentTeam: 4, weather: "rain", seed: 99 });
+    match = api.match;
+    check("weather reaches the match", match.weather === "rain", match.weather);
+    match.phase = "play"; match.half = 2; match.clock = match.periodLength - 1;
+    accrueAddedTime(match, 3);
+    match.clock = match.periodLength + 2;
+    check("added time extends the period", periodEndReal(match) > match.periodLength && addedMinutes(match) >= 1, clockLabel(match));
+    check("clock shows added minutes", clockLabel(match).includes("+"), clockLabel(match));
+    const beforeMomentum = match.momentum;
+    pushMomentum(match, 0, 0.4);
+    check("momentum pushes toward the attack", match.momentum > beforeMomentum, String(match.momentum));
+    const shooter = onPitchPlayers(match, 0).find((p) => p.role === "ST");
+    match.ball.owner = shooter;
+    doShoot(match, shooter, 0.7, 0, 0);
+    check("shot feeds momentum and stats", match.stats[0].shots >= 1 && match.ball.shotTeam === 0, String(match.stats[0].shots));
+    check("coach hint shows once", api.coach("autotest-hint", "Test hint") === true && api.coach("autotest-hint", "Again") === false, "");
+    match.score = [0, 1]; match.half = 2; match.clock = match.periodLength * 0.8;
+    check("trailing side chases late", teamUrgency(match, 0) > 0.4 && teamUrgency(match, 1) < 0, teamUrgency(match, 0).toFixed(2));
+    startCupRun(reloaded, 0, [4, 2, 3]);
+    recordCupResult(reloaded, 0, [2, 0], true);
+    const rows = cupBracketRows(reloaded, 0, [4, 2, 3]);
+    check("cup bracket tracks rounds", rows.length === 3 && rows[0].state === "done" && rows[1].state === "current" && rows[2].state === "upcoming", rows.map((r) => r.state).join(","));
+    resetKickoff(match, 1, true);
+    check("quick restart after goals", match.kickoffWait < 1, String(match.kickoffWait));
     // Touch controls exist in the DOM.
     check("touch buttons present", !!document.getElementById("tb-shoot") && !!document.getElementById("stick"), "");
     check("scoreboard present", !!document.getElementById("scorebar"), "");
+    check("momentum and coach in DOM", !!document.getElementById("momentum-fill") && !!document.getElementById("coach"), "");
   } catch (err) {
     check("autotest completed without exception", false, String(err && err.message || err));
   }

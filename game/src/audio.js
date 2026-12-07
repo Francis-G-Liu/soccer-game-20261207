@@ -21,7 +21,7 @@ function ensureCtx() {
   const filter = ctx.createBiquadFilter();
   filter.type = "bandpass"; filter.frequency.value = 600; filter.Q.value = 0.4;
   crowdGain = ctx.createGain();
-  crowdGain.gain.value = 0.012;
+  crowdGain.gain.value = muted ? 0 : 0.012;
   src.connect(filter).connect(crowdGain).connect(ctx.destination);
   src.start();
   return ctx;
@@ -87,7 +87,16 @@ export const sfx = {
     }
     [392, 523, 659, 784].forEach((f, i) => setTimeout(() => blip(f, 0.3, "triangle", 0.12), i * 90));
   },
-  save() { noiseBurst(0.15, 0.2, 800); },
+  save() { noiseBurst(0.15, 0.2, 800); crowdSwell(0.08, 1.2); },
   card() { blip(880, 0.12, "square", 0.06); },
   click() { blip(700, 0.05, "sine", 0.08); },
+  nearMiss() { noiseBurst(0.5, 0.16, 1100); crowdSwell(0.07, 1.4); },
 };
+
+// The crowd bed rises for big moments, then settles back to a murmur.
+function crowdSwell(level, seconds) {
+  if (muted || !ensureCtx() || !crowdGain) return;
+  crowdGain.gain.cancelScheduledValues(ctx.currentTime);
+  crowdGain.gain.setValueAtTime(level, ctx.currentTime);
+  crowdGain.gain.exponentialRampToValueAtTime(0.012, ctx.currentTime + seconds);
+}
