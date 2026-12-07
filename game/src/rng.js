@@ -39,6 +39,13 @@ export function formatClock(seconds) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// Match clock as the broadcast shows it: first half 0:00-1:30, second half
+// 1:30-3:00, extra time prefixed ET. One game second is one clock second.
+export function formatMatchClock(world) {
+  if (world.phase === 'extra') return `ET ${formatClock(world.clock - 180)}`;
+  return formatClock(world.clock);
+}
+
 export function seedFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const raw = Number(params.get('seed'));

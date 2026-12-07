@@ -1,6 +1,8 @@
 // pitch.js — draws Verdant Derby's stadium: striped turf with full markings,
 // two goals with nets, advertising boards, floodlit stands and a crowd that
 // bounces when the ball crosses the line. Pure Canvas 2D, no image assets.
+// The offside line and penalty-spot helpers live here too, since both are
+// facts about the pitch geometry.
 
 import { makeRng } from './rng.js';
 
@@ -18,6 +20,10 @@ export const GOAL = {
   postR: 4.5,
 };
 
+export const BOX = { w: 150, h: 300 };       // penalty area
+export const SIX = { w: 58, h: 170 };        // six-yard box
+export const PENALTY_SPOT_DIST = 104;        // px from the goal line
+
 export function goalMouth(side) {
   // side: 'left' | 'right' — returns the mouth's y range and line x.
   return {
@@ -33,6 +39,17 @@ export function posts() {
     { x: l.x, y: l.yTop }, { x: l.x, y: l.yBot },
     { x: r.x, y: r.yTop }, { x: r.x, y: r.yBot },
   ];
+}
+
+// Is (x, y) inside the penalty box guarding `side`'s goal?
+export function inPenaltyBox(side, x, y) {
+  const inY = y > PITCH.cy - BOX.h / 2 && y < PITCH.cy + BOX.h / 2;
+  if (!inY) return false;
+  return side === 'left' ? x < PITCH.x0 + BOX.w : x > PITCH.x1 - BOX.w;
+}
+
+export function penaltySpot(side) {
+  return { x: side === 'left' ? PITCH.x0 + PENALTY_SPOT_DIST : PITCH.x1 - PENALTY_SPOT_DIST, y: PITCH.cy };
 }
 
 const BOARDS = [
@@ -70,7 +87,8 @@ export function drawStadium(ctx, time, crowdExcitement, seed) {
   ctx.fillStyle = '#1d3352';
   ctx.fillRect(40, 54, 1200, 4);
   ctx.fillRect(40, 662, 1200, 4);
-  // Crowd dots bob gently; a goal makes the whole stand jump.
+  // Crowd dots bob gently; a goal makes the whole stand jump. Two loose
+  // flags ripple in the home stand for a touch of derby colour.
   for (const d of crowdDots) {
     const bounce = Math.sin(time * 2.2 + d.phase) * (1 + crowdExcitement * 4) * (0.4 + crowdExcitement);
     ctx.fillStyle = d.c;
@@ -78,8 +96,25 @@ export function drawStadium(ctx, time, crowdExcitement, seed) {
     ctx.arc(d.x, d.y + (d.top ? -bounce : bounce) * 0.6, 3.1, 0, Math.PI * 2);
     ctx.fill();
   }
+  drawFlag(ctx, 300, 14, '#0fb5a3', time);
+  drawFlag(ctx, 940, 14, '#c22f3d', time + 1.7);
   drawBoards(ctx);
   drawFloodlightGlow(ctx);
+}
+
+function drawFlag(ctx, x, y, color, time) {
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 22); ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  for (let i = 0; i <= 4; i++) {
+    ctx.lineTo(x + i * 6, y + 2 + Math.sin(time * 6 + i * 1.2) * 1.6);
+  }
+  ctx.lineTo(x + 24, y + 11);
+  ctx.lineTo(x, y + 11);
+  ctx.closePath(); ctx.fill();
 }
 
 function drawBoards(ctx) {
@@ -143,22 +178,35 @@ export function drawPitch(ctx) {
   drawGoal(ctx, 'right');
 }
 
+// The dashed offside line: drawn for a beat after an offside whistle so the
+// call reads at a glance.
+export function drawOffsideLine(ctx, x) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,107,94,0.85)';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([10, 7]);
+  ctx.beginPath();
+  ctx.moveTo(x, PITCH.y0);
+  ctx.lineTo(x, PITCH.y1);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
 function line(ctx, x1, y1, x2, y2) {
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
 }
 
 function drawEndMarkings(ctx, lineX, dir) {
-  const { y0, y1, cy } = PITCH;
-  const boxW = 150, boxH = 300, sixW = 58, sixH = 170;
-  ctx.strokeRect(dir > 0 ? lineX : lineX - boxW, cy - boxH / 2, boxW, boxH);
-  ctx.strokeRect(dir > 0 ? lineX : lineX - sixW, cy - sixH / 2, sixW, sixH);
-  const spotX = lineX + dir * 104;
+  const { cy } = PITCH;
+  ctx.strokeRect(dir > 0 ? lineX : lineX - BOX.w, cy - BOX.h / 2, BOX.w, BOX.h);
+  ctx.strokeRect(dir > 0 ? lineX : lineX - SIX.w, cy - SIX.h / 2, SIX.w, SIX.h);
+  const spot = penaltySpot(dir > 0 ? 'left' : 'right');
   ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(spotX, cy, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(spot.x, cy, 3.5, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath();
-  ctx.arc(spotX, cy, 46, dir > 0 ? -0.93 : Math.PI - 0.93, dir > 0 ? 0.93 : Math.PI + 0.93, false);
+  ctx.arc(spot.x, cy, 46, dir > 0 ? -0.93 : Math.PI - 0.93, dir > 0 ? 0.93 : Math.PI + 0.93, false);
   ctx.stroke();
-  void y0; void y1;
 }
 
 export function drawGoal(ctx, side, netRipple = 0) {

@@ -62,13 +62,14 @@
 // sources: index.html first, then the source scripts in importOrder's order (the page's classic scripts and module
 // scripts in document order, each module followed by its static imports depth first), then every other source file
 // by path. A source file is one under game/ with extension .html, .js, .mjs, .css, .glsl, .vert, .frag, .wgsl or
-// .json, not under a directory named vendor and not named *.min.js, *.min.mjs or *.min.css; everything else under
-// game/ is a vendored file or an asset, listed in the Game block by path and bytes, never in the text. Each source
-// follows a header line naming its path, lines and bytes and then its text in a fence. The text holds at most
-// caps.text_max_bytes UTF-8 bytes: every source that fits goes in whole, in that order; the first that does not
-// goes in up to its last complete line that fits (its fence closed, then a line naming how many of its lines are not
-// shown), or not at all when not one line fits; nothing follows it but a last line naming how many whole files and
-// how many bytes of source were left out. The text is deterministic: the same directory writes the same bytes.
+// .json, not under a directory named vendor and not named *.min.js, *.min.mjs or *.min.css; every other file (a
+// library under vendor/ or minified, an image, a sound, a .wasm build) is listed in the Game block (vendored files
+// by path and bytes, assets by extension with counts and bytes), never in the text. Each source follows a header
+// line naming its path, lines and bytes and then its text in a fence. The text holds at most caps.text_max_bytes
+// UTF-8 bytes: every source that fits goes in whole, in that order; the first that does not goes in up to its last
+// complete line that fits (its fence closed, then a line naming how many of its lines are not shown), or not at
+// all when not one line fits; nothing follows it but a last line naming how many whole files and how many bytes of
+// source were left out. The text is deterministic: the same directory writes the same bytes.
 //
 // buildDossier throws DossierError on input it refuses: no game/ directory (or not a directory), an entry of
 // game/ that is a symbolic link or other special file, game/ past game_max_files entries or game_max_bytes bytes

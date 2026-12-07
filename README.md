@@ -4,37 +4,53 @@
 [![rank](https://make.fun/badge/best-soccer-game-20261207-1600/Francis-G-Liu/soccer-game-20261207/rank.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 [![reward](https://make.fun/badge/best-soccer-game-20261207-1600/Francis-G-Liu/soccer-game-20261207/reward.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 
-**Verdant Derby** — an original seven-a-side soccer game under the floodlights.
-You steer the Harbor Comets against the Ember Wolves in three-minute matches:
-shape a move with passes into space, press in pairs to win it back, charge a
-shot until it lifts off the turf, and beat a keeper who reads the flight and
-dives. Everything is drawn and sounded in code — striped pitch, numbered
-kits, a crowd that bounces when the ball crosses the line, whistles, post
-clangs and goal horns synthesized with WebAudio.
+**Verdant Derby v2** — an original seven-a-side soccer game under the
+floodlights, now with the full laws of the game. You steer the Harbor Comets
+through two halves with swapped ends: shape a move with passes into
+through-ball runs, bend a charged shot around the keeper, mind the offside
+line, watch your tackles (fouls, cards and penalties are all live), bring
+fresh legs on when the legs go, and if it is level at the whistle, settle it
+with a golden goal or a penalty shootout. In Cup Run mode, win three
+knockout rounds against sterner opposition to lift the Verdant Cup.
+Everything is drawn and sounded in code — striped pitch, numbered kits, a
+broadcast camera that follows the ball, goal replays, whistles, post clangs
+and goal horns synthesized with WebAudio.
 
 ## Features
 
-- 7v7 matches with goalkeepers, defenders, midfielders and forwards on both sides
-- Auto-switching control of the nearest Comet, with a manual switch on Q
-- Mouse-aimed passing to the teammate the aim selects, with lead balls into runs
-- Hold-to-charge shooting: power lifts the ball, so overcooked shots sail over
-- Tackle lunges, poke-aways on sprinting carriers, and stamina-managed sprinting
-- Team AI that holds a shape, makes runs in behind, presses in pairs and marks
-- Keepers who set on the arc, dive at shots, parry or catch, then distribute
-- Throw-ins, corners and goal kicks, goal celebrations with confetti, kickoff resets
-- A broadcast scoreboard with match clock, scorers, shots and possession at full time
-- Three difficulties (Amateur, Pro, Legend) and fully synthesized sound
+- 7v7 matches: goalkeepers, defenders, midfielders, forwards and a bench
+- Two 90-second halves with swapped ends, half-time team talk, then
+  golden-goal extra time and a best-of-five penalty shootout if still level
+- The laws: fouls and free kicks, penalties for fouls in the box, yellow
+  and red cards (a sent-off man leaves his team short), offside judged at
+  the kick and whistled on the touch, throw-ins, corners and goal kicks
+- Substitutions (B) against match fatigue; the CPU freshens its legs too
+- Bending shots: move sideways as you strike and the ball curls (Magnus
+  flight); charged shots lift, so overcooked ones sail over
+- Smarter AI: forwards bend runs in behind for the through ball, defenders
+  mark goal-side, a two-man press, sweeper-keepers who read the curve and
+  dive, and difficulty that ramps when the CPU chases the game late
+- Broadcast presentation: follow camera, live stats panel (possession,
+  shots, fouls, corners), roster with stamina bars, goal replay ghost,
+  confetti, crowd that roars, fully synthesized sound
+- Cup Run: quarter-final, semi-final and final against the Ember Wolves,
+  Granite Rovers and Solar Kings, with a live bracket
+- Mouse-aimed passing, auto/manual player switching, stamina-managed
+  sprinting, three difficulties, and touch controls (joystick + buttons)
 
 ## Controls
 
 | Action | Input |
 | --- | --- |
-| Move | WASD or arrow keys |
+| Move | WASD or arrow keys (touch joystick on mobile) |
 | Sprint | Shift (drains stamina) |
 | Pass | X or left click, aimed with the mouse |
 | Shoot | Hold Space to charge, release to shoot toward the mouse |
-| Tackle | X, Space or click while defending |
+| Bend a shot | Move sideways while striking |
+| Tackle | X, Space or click while defending (mind the referee) |
+| Substitute | B |
 | Switch player | Q (control also switches automatically) |
+| Stats panels | T |
 | Pause | P or Esc |
 | Mute | M |
 

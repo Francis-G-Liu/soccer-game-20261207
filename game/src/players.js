@@ -1,6 +1,7 @@
-// players.js — the two squads of Verdant Derby: formation anchors, player
-// entities, movement integration with stamina, and the little kit-wearing
-// figures drawn on the turf (stripes, numbers, run cycles, shadows).
+// players.js — the two squads of Verdant Derby: formation anchors (mirrored
+// when the teams swap ends at half time), player entities with stamina,
+// fatigue, cards and benches, movement integration, and the kit-wearing
+// figures drawn on the turf with numbers, run cycles and name tags.
 
 import { PITCH } from './pitch.js';
 import { clamp, len, norm } from './rng.js';
@@ -11,17 +12,20 @@ export const TEAMS = {
     shirt: '#0fb5a3', shirtDark: '#0a8a7c', trim: '#ffffff', shorts: '#f4f6f8',
     gkShirt: '#ffd94d', attackDir: 1,
     names: ['Bram', 'Kaito', 'Milo', 'Sana', 'Rurik', 'Elif', 'Theo'],
+    bench: [{ name: 'Nils', number: 8, role: 'MF' }, { name: 'Omar', number: 9, role: 'FW' }],
   },
   wolves: {
     id: 'wolves', name: 'Ember Wolves', short: 'WOL',
     shirt: '#c22f3d', shirtDark: '#96222f', trim: '#1c1c22', shorts: '#23232b',
     gkShirt: '#8a5fd6', attackDir: -1,
     names: ['Voss', 'Iker', 'Dario', 'Petra', 'Jonas', 'Marek', 'Silas'],
+    bench: [{ name: 'Reno', number: 8, role: 'DF' }, { name: 'Tomas', number: 9, role: 'FW' }],
   },
 };
 
 // Formation anchors as pitch fractions for a team attacking +x (mirrored for
-// the Wolves): goalkeeper, two defenders, two midfielders, two forwards.
+// the team attacking -x, and mirrored again after the half-time swap):
+// goalkeeper, two defenders, two midfielders, two forwards.
 const FORMATION = [
   { role: 'GK', fx: 0.035, fy: 0.50 },
   { role: 'DF', fx: 0.17, fy: 0.30 },
@@ -34,44 +38,70 @@ const FORMATION = [
 
 const SKIN_TONES = ['#f2c79b', '#e0a878', '#c98a5a', '#a96b3f', '#7c4a2d', '#f6d7b0'];
 
-export function anchorFor(team, index) {
+// A team's current attacking direction: base direction, flipped in the
+// second half and extra time after the ends swap.
+export function attackDirOf(world, teamId) {
+  const base = TEAMS[teamId].attackDir;
+  return world && world.half >= 2 ? -base : base;
+}
+
+export function anchorFor(team, index, dir) {
   const f = FORMATION[index];
-  const fx = team.attackDir > 0 ? f.fx : 1 - f.fx;
+  const d = dir ?? team.attackDir;
+  const fx = d > 0 ? f.fx : 1 - f.fx;
   return { x: PITCH.x0 + fx * PITCH.w, y: PITCH.y0 + f.fy * PITCH.h, role: f.role };
 }
 
+function makePlayer(team, index, role, name, number, rng) {
+  const a = anchorFor(team, index);
+  return {
+    team: team.id, index, role, number, name,
+    x: a.x, y: a.y, vx: 0, vy: 0,
+    tx: a.x, ty: a.y,            // movement target chosen by the AI layer
+    facing: team.attackDir > 0 ? 0 : Math.PI,
+    speed: 196 + rng() * 22,     // personal top speed, px/s
+    stamina: 1,                  // 0..1 sprint meter, drained by sprinting
+    fatigue: 0,                  // 0..1 long-match tiredness, eased by a sub
+    runPhase: rng() * Math.PI * 2,
+    skin: SKIN_TONES[Math.floor(rng() * SKIN_TONES.length)],
+    thinkAt: rng() * 0.15,       // staggered AI decision timer
+    lungeT: 0, stumbleT: 0, diveT: 0, celebrateT: 0,
+    tackleCd: 0, kickCd: 0,
+    yellows: 0, sentOff: false,  // referee book-keeping
+    active: true,                // false once substituted off or sent off
+    runIntent: 0,                // through-ball run timer (AI)
+    controlled: false,
+  };
+}
+
 export function createSquad(team, rng) {
-  return FORMATION.map((f, i) => {
-    const a = anchorFor(team, i);
-    return {
-      team: team.id, index: i, role: f.role, number: i + 1,
-      name: team.names[i],
-      x: a.x, y: a.y, vx: 0, vy: 0,
-      tx: a.x, ty: a.y,            // movement target chosen by the AI layer
-      facing: team.attackDir > 0 ? 0 : Math.PI,
-      speed: 196 + rng() * 22,     // personal top speed, px/s
-      stamina: 1,                  // 0..1, drained by sprinting
-      runPhase: rng() * Math.PI * 2,
-      skin: SKIN_TONES[Math.floor(rng() * SKIN_TONES.length)],
-      thinkAt: rng() * 0.15,       // staggered AI decision timer
-      lungeT: 0, stumbleT: 0, diveT: 0, celebrateT: 0,
-      tackleCd: 0, kickCd: 0,
-      controlled: false,
-    };
+  return FORMATION.map((f, i) => makePlayer(team, i, f.role, team.names[i], i + 1, rng));
+}
+
+export function createBench(team, rng) {
+  return team.bench.map((b, i) => {
+    const p = makePlayer(team, b.role === 'FW' ? 6 : b.role === 'MF' ? 3 : 1, b.role, b.name, b.number, rng);
+    p.active = false;
+    p.benchIndex = i;
+    p.x = PITCH.cx + (team.id === 'comets' ? -90 - i * 30 : 90 + i * 30);
+    p.y = PITCH.y1 + 34;
+    return p;
   });
 }
 
-export function resetToFormation(players, team) {
+export function resetToFormation(players, team, dir) {
   for (const p of players) {
-    const a = anchorFor(team, p.index);
+    if (!p.active) continue;
+    const a = anchorFor(team, p.index, dir);
     p.x = a.x; p.y = a.y; p.tx = a.x; p.ty = a.y;
     p.vx = 0; p.vy = 0; p.lungeT = 0; p.stumbleT = 0; p.diveT = 0;
-    p.facing = team.attackDir > 0 ? 0 : Math.PI;
+    p.facing = (dir ?? team.attackDir) > 0 ? 0 : Math.PI;
   }
 }
 
 // Moves one player toward (tx, ty). `wantSprint` burns stamina for pace;
-// `hasBall` slows the carrier a touch so defenders can catch up.
+// `hasBall` slows the carrier a touch so defenders can catch up. Fatigue
+// builds over the match and trims top speed until a substitute refreshes it.
 export function stepPlayer(p, dt, wantSprint, hasBall) {
   p.tackleCd = Math.max(0, p.tackleCd - dt);
   p.kickCd = Math.max(0, p.kickCd - dt);
@@ -79,14 +109,16 @@ export function stepPlayer(p, dt, wantSprint, hasBall) {
   p.stumbleT = Math.max(0, p.stumbleT - dt);
   p.diveT = Math.max(0, p.diveT - dt);
   p.celebrateT = Math.max(0, p.celebrateT - dt);
+  p.runIntent = Math.max(0, (p.runIntent ?? 0) - dt);
 
   const dx = p.tx - p.x, dy = p.ty - p.y;
   const d = len(dx, dy);
   const sprinting = wantSprint && p.stamina > 0.02 && d > 6;
   if (sprinting) p.stamina = clamp(p.stamina - dt * 0.24, 0, 1);
-  else p.stamina = clamp(p.stamina + dt * 0.13, 0, 1);
+  else p.stamina = clamp(p.stamina + dt * 0.13 * (1 - p.fatigue * 0.45), 0, 1);
+  if (d > 3) p.fatigue = clamp(p.fatigue + dt * 0.0022 * (sprinting ? 2.2 : 1), 0, 1);
 
-  let top = p.speed * (sprinting ? 1.42 : 1) * (hasBall ? 0.93 : 1);
+  let top = p.speed * (sprinting ? 1.42 : 1) * (hasBall ? 0.93 : 1) * (1 - p.fatigue * 0.14);
   if (p.stumbleT > 0) top *= 0.35;
   if (p.diveT > 0) top *= 1.9;
 
@@ -117,9 +149,10 @@ export function stepPlayer(p, dt, wantSprint, hasBall) {
 
 export function separatePlayers(players) {
   // Gentle body separation so figures do not stack into one blob.
-  for (let i = 0; i < players.length; i++) {
-    for (let j = i + 1; j < players.length; j++) {
-      const a = players[i], b = players[j];
+  const act = players.filter((p) => p.active);
+  for (let i = 0; i < act.length; i++) {
+    for (let j = i + 1; j < act.length; j++) {
+      const a = act[i], b = act[j];
       const dx = b.x - a.x, dy = b.y - a.y;
       const d = len(dx, dy);
       const min = 23;
@@ -132,7 +165,7 @@ export function separatePlayers(players) {
   }
 }
 
-export function drawPlayer(ctx, p, team, time) {
+export function drawPlayer(ctx, p, team, time, showName) {
   // Figures are drawn a touch larger than life so kits and numbers stay
   // readable when the whole pitch is on screen.
   ctx.save();
@@ -226,6 +259,12 @@ export function drawPlayer(ctx, p, team, time) {
   ctx.textBaseline = 'middle';
   ctx.fillText(String(p.number), p.x + leanX * 0.4, p.y + 1.6 + leanY * 0.4);
 
+  // A yellow card dot rides above a booked player's head.
+  if (p.yellows > 0) {
+    ctx.fillStyle = '#ffd94d';
+    ctx.fillRect(p.x + 8, p.y - 14, 4.5, 6);
+  }
+
   // The controlled player gets a bright ring and a chevron.
   if (p.controlled) {
     ctx.strokeStyle = '#ffe14d';
@@ -243,4 +282,22 @@ export function drawPlayer(ctx, p, team, time) {
     ctx.fill();
   }
   ctx.restore();
+
+  // Name tag for the carrier and the controlled man, so the scorer and the
+  // man on the ball are never anonymous.
+  if (showName) {
+    ctx.save();
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = `${p.number} ${p.name}`;
+    const w = ctx.measureText(label).width + 10;
+    ctx.fillStyle = 'rgba(8,16,26,0.78)';
+    ctx.beginPath();
+    ctx.roundRect(p.x - w / 2, p.y - 36, w, 15, 4);
+    ctx.fill();
+    ctx.fillStyle = '#eaf2ff';
+    ctx.fillText(label, p.x, p.y - 28.5);
+    ctx.restore();
+  }
 }

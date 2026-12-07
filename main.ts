@@ -1,15 +1,15 @@
-// Verdant Derby — a 7v7 soccer game for the make.fun "best soccer game" bounty
-// (Node 22, standard library only). The game itself is this directory's game/
-// folder: plain static files a desktop browser loads offline (game/index.html
-// plus its ES modules, no library, no network request). This program hands it
-// in: it copies game/ and screenshots/ from beside this file to /output and
-// writes /output/dossier.json with buildDossier from the vendored make.fun
-// library, under the scorer's own caps.
+// Verdant Derby v2 — a 7v7 soccer game for the make.fun "best soccer game"
+// bounty (Node 22, standard library only). The game itself is this
+// directory's game/ folder: plain static files a desktop browser loads
+// offline (game/index.html plus its ES modules, no library, no network
+// request). This program hands it in: it copies game/ and screenshots/ from
+// beside this file to /output and writes /output/dossier.json with
+// buildDossier from the vendored make.fun library, under the scorer's caps.
 //
-// Verdant Derby is an original top-down soccer game: Harbor Comets vs Ember
-// Wolves, seven a side, three-minute matches, charged shots that lift off the
-// turf, diving keepers, stamina-managed sprinting and a crowd that roars when
-// the ball crosses the line.
+// Verdant Derby v2 is an original top-down soccer game: Harbor Comets vs
+// Ember Wolves (and sterner cup opponents), seven a side, two halves with
+// swapped ends, fouls, offside, cards, substitutions, bending charged
+// shots, golden-goal extra time, a penalty shootout and a three-round cup.
 //
 // Play it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:

@@ -1,6 +1,7 @@
 // audio.js — every Verdant Derby sound is synthesized with WebAudio: the
-// referee's whistle, boot-on-ball thumps, the clang of a post, UI clicks and
-// a crowd that swells when the ball crosses the line. No audio files.
+// referee's whistle (short for fouls, long at full time), boot-on-ball
+// thumps, the clang of a post, card and shootout stings, UI clicks and a
+// crowd that swells when the ball crosses the line. No audio files.
 
 let ctx = null;
 let master = null;
@@ -120,6 +121,17 @@ export function playWhistle(long = false) {
   osc.stop(t + dur + 0.02); trem.stop(t + dur + 0.02);
 }
 
+// Two short peeps and a low sting: the referee reaching for a card.
+export function playCard(red = false) {
+  playWhistle(false);
+  if (red) {
+    tone(196, 0.5, 'sawtooth', 0.1, 131);
+    crowdDip();
+  } else {
+    tone(330, 0.22, 'triangle', 0.08);
+  }
+}
+
 export function playKick(power = 0.5) {
   noiseHit(0.09, 240, 0.25 + 0.3 * power, 0.8);
   tone(95, 0.1, 'sine', 0.2 + 0.25 * power, 55);
@@ -145,6 +157,12 @@ export function playGoalHorn() {
   tone(523, 0.55, 'sawtooth', 0.09);
   tone(659, 0.7, 'sawtooth', 0.08);
   crowdSwell(1);
+}
+
+// The shootout heartbeat: a low pulse under each kick.
+export function playShootoutPulse() {
+  tone(82, 0.3, 'sine', 0.16, 60);
+  tone(123, 0.24, 'sine', 0.08, 92);
 }
 
 export function playClick() {
