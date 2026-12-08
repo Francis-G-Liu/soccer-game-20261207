@@ -1,61 +1,112 @@
-// Pitch geometry, formations, kits and tuning for Aurora Cup Soccer.
-export const PITCH = { w: 105, h: 68, boxW: 16.5, boxH: 40.3, sixW: 5.5, sixH: 18.3, spot: 11, circle: 9.15, goalW: 7.32 };
-export const VIEW = { w: 1280, h: 720, span: 74 }; // broadcast camera shows ~74 pitch units across
+// Floodlight Final: shared constants for the pitch, kits, formations and difficulty.
+// Every other module reads its numbers from here so the whole game stays in one scale:
+// pitch coordinates are metres, x runs goal to goal (0..105), y runs touchline to touchline (0..68).
 
-export const FORMATIONS = {
-  '4-4-2': [[-50, 0], [-38, -14], [-40, -5], [-40, 5], [-38, 14], [-24, -16], [-26, -5], [-26, 5], [-24, 16], [-10, -7], [-10, 7]],
-  '4-3-3': [[-50, 0], [-38, -14], [-40, -5], [-40, 5], [-38, 14], [-27, -10], [-29, 0], [-27, 10], [-12, -16], [-9, 0], [-12, 16]],
-  '3-5-2': [[-50, 0], [-39, -10], [-41, 0], [-39, 10], [-25, -18], [-28, -8], [-30, 0], [-28, 8], [-25, 18], [-10, -7], [-10, 7]],
+export const PITCH = {
+  length: 105,
+  width: 68,
+  goalWidth: 7.32,
+  goalDepth: 2.2,
+  boxLength: 16.5,
+  boxWidth: 40.3,
+  sixLength: 5.5,
+  sixWidth: 18.3,
+  spotDistance: 11,
+  circleRadius: 9.15,
+  cornerArc: 1,
 };
-export const ROLES = ['GK', 'DF', 'DF', 'DF', 'DF', 'MF', 'MF', 'MF', 'MF', 'FW', 'FW'];
 
 export const TEAMS = [
-  { name: 'Aurora Rovers', short: 'AUR', shirt: '#e63b4e', trim: '#ffffff', shorts: '#20242e', gk: '#ffd23f', rating: 84 },
-  { name: 'Harbor City', short: 'HAR', shirt: '#2f7fe0', trim: '#d9ecff', shorts: '#ffffff', gk: '#37e08b', rating: 82 },
-  { name: 'Summit Athletic', short: 'SUM', shirt: '#f5f5f2', trim: '#1c1c22', shorts: '#1c1c22', gk: '#ff7a1a', rating: 80 },
-  { name: 'Ember United', short: 'EMB', shirt: '#ff8c1a', trim: '#401f00', shorts: '#401f00', gk: '#2f7fe0', rating: 78 },
-  { name: 'Verdant Vale', short: 'VER', shirt: '#22b573', trim: '#eafff3', shorts: '#ffffff', gk: '#e63b4e', rating: 77 },
-  { name: 'Midnight FC', short: 'MID', shirt: '#3b2d8f', trim: '#ffd23f', shorts: '#14102e', gk: '#f5f5f2', rating: 79 },
+  {
+    id: 0,
+    name: "Harbor City",
+    short: "HAR",
+    shirt: "#0e7c86",
+    shirtDark: "#0a5a62",
+    shorts: "#f4f6f7",
+    socks: "#0e7c86",
+    gkShirt: "#e0218a",
+    trim: "#ffd166",
+  },
+  {
+    id: 1,
+    name: "Ember Town",
+    short: "EMB",
+    shirt: "#e4572e",
+    shirtDark: "#b93f1d",
+    shorts: "#23272e",
+    socks: "#e4572e",
+    gkShirt: "#9be15d",
+    trim: "#ffffff",
+  },
 ];
 
-export const FIRST_NAMES = ['Kai', 'Leo', 'Milo', 'Rui', 'Tomas', 'Ivan', 'Noah', 'Felix', 'Omar', 'Yuki', 'Pavel', 'Marco', 'Dante', 'Sven', 'Hugo', 'Rafa', 'Kenji', 'Bruno', 'Elio', 'Mateo'];
-export const LAST_NAMES = ['Vidal', 'Kovac', 'Moreau', 'Silva', 'Brandt', 'Osei', 'Lund', 'Marsh', 'Iversen', 'Costa', 'Reyes', 'Novak', 'Ferro', 'Hale', 'Voss', 'Ade', 'Klein', 'Roth', 'Mira', 'Sato'];
+// 4-4-2 home positions as fractions of pitch length/width for a team attacking +x.
+// The mirror helper in state.js flips these for the other direction of play.
+export const FORMATION_442 = [
+  { role: "GK", fx: 0.045, fy: 0.5, pace: 0.62, skill: 0.7 },
+  { role: "LB", fx: 0.19, fy: 0.14, pace: 0.86, skill: 0.72 },
+  { role: "CB", fx: 0.15, fy: 0.38, pace: 0.78, skill: 0.74 },
+  { role: "CB", fx: 0.15, fy: 0.62, pace: 0.78, skill: 0.74 },
+  { role: "RB", fx: 0.19, fy: 0.86, pace: 0.86, skill: 0.72 },
+  { role: "LM", fx: 0.4, fy: 0.12, pace: 0.9, skill: 0.8 },
+  { role: "CM", fx: 0.36, fy: 0.38, pace: 0.84, skill: 0.85 },
+  { role: "CM", fx: 0.36, fy: 0.62, pace: 0.84, skill: 0.85 },
+  { role: "RM", fx: 0.4, fy: 0.88, pace: 0.9, skill: 0.8 },
+  { role: "ST", fx: 0.58, fy: 0.38, pace: 0.93, skill: 0.86 },
+  { role: "ST", fx: 0.58, fy: 0.62, pace: 0.93, skill: 0.86 },
+];
 
 export const DIFFICULTY = {
-  rookie: { label: 'Rookie', aiSpeed: 0.82, aiReact: 0.55, aiError: 0.16, press: 0.45, keeper: 0.55 },
-  pro: { label: 'Pro', aiSpeed: 0.95, aiReact: 0.8, aiError: 0.09, press: 0.75, keeper: 0.78 },
-  legend: { label: 'Legend', aiSpeed: 1.05, aiReact: 1.0, aiError: 0.045, press: 1.0, keeper: 0.95 },
+  rookie: { label: "Rookie", cpuSpeed: 0.82, cpuReact: 0.45, cpuSkill: 0.62, press: 0.35, gk: 0.55 },
+  pro: { label: "Pro", cpuSpeed: 0.94, cpuReact: 0.7, cpuSkill: 0.8, press: 0.65, gk: 0.75 },
+  legend: { label: "Legend", cpuSpeed: 1.02, cpuReact: 0.9, cpuSkill: 0.93, press: 0.9, gk: 0.9 },
 };
 
-export const TACTICS = {
-  balanced: { label: 'Balanced', line: 0, press: 1, width: 1 },
-  attacking: { label: 'Attacking', line: 7, press: 1.25, width: 1.12 },
-  defensive: { label: 'Defensive', line: -7, press: 0.8, width: 0.88 },
+export const PHYSICS = {
+  playerRadius: 0.55,
+  ballRadius: 0.34,
+  walkSpeed: 5.6,
+  sprintSpeed: 8.6,
+  accel: 22,
+  ballFriction: 0.7,
+  wetFriction: 0.56,
+  passSpeed: 13,
+  throughSpeed: 15,
+  shotSpeed: 27,
+  controlRadius: 1.15,
+  tackleReach: 1.5,
+  keeperReach: 1.7,
 };
 
-export const WEATHERS = [
-  { id: 'day', label: 'Day', sky: '#79b7e8', grassA: '#3f9e4d', grassB: '#379245', crowd: 0.5, light: 0 },
-  { id: 'night', label: 'Night', sky: '#0d1730', grassA: '#2f7d3c', grassB: '#296e34', crowd: 0.85, light: 1 },
-  { id: 'rain', label: 'Rain', sky: '#5d7186', grassA: '#357c40', grassB: '#2f6f38', crowd: 0.35, light: 0.25 },
+export const MATCH = {
+  halfGameMinutes: 45,
+  stoppageCap: 5,
+  extraTimeMinutes: 10,
+  subsAllowed: 3,
+  yellowLimit: 2,
+  stepHz: 60,
+};
+
+export const CUP_TEAMS = [
+  "Harbor City", "Ember Town", "Northvale", "Kingsport",
+  "Aldermere", "Port Sable", "Westfield", "Millbrook",
 ];
 
-export const COMMENTARY = {
-  kickoff: ['And we are under way!', 'The whistle blows — here we go.', 'Both sides set, the ball rolls.'],
-  goal: ['GOAL! The net ripples!', 'It is in! What a finish!', 'GOOOAL! The crowd erupts!'],
-  save: ['What a save by the keeper!', 'Denied! Brilliant stop.', 'The keeper reads it all the way.'],
-  miss: ['Just wide of the post!', 'Over the bar — so close.', 'He will want that one back.'],
-  foul: ['The referee blows for a foul.', 'That is a free kick, no doubt.', 'A late challenge — the whistle goes.'],
-  card: ['The referee reaches for a card.', 'Into the book he goes.', 'No complaints about that one.'],
-  offside: ['Flag up — offside.', 'He strayed beyond the line.', 'The assistant referee has the flag up.'],
-  pressure: ['Relentless pressing now.', 'They are camped in the final third.', 'The momentum is swinging.'],
-  late: ['Time is running out!', 'Every second counts now.', 'They throw men forward!'],
-  shootout: ['It all comes down to penalties.', 'Nerves of steel required.', 'The keeper stares him down.'],
-};
+export function clamp(value, low, high) {
+  return value < low ? low : value > high ? high : value;
+}
 
-export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
-export const lerp = (a, b, t) => a + (b - a) * t;
-export function makeRng(seed) {
-  let s = seed >>> 0 || 1;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+export function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+export function dist(ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+export function angleTo(ax, ay, bx, by) {
+  return Math.atan2(by - ay, bx - ax);
 }

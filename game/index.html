@@ -1,88 +1,18 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Aurora Cup Soccer</title>
-<link rel="stylesheet" href="style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Floodlight Final — Harbor City vs Ember Town</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0c1224; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
 </head>
 <body>
-<div id="wrap">
-  <canvas id="game" width="1280" height="720"></canvas>
-
-  <div id="menu" class="panel">
-    <h1 class="title">AURORA CUP <span>SOCCER</span></h1>
-    <p class="howto">Shape the move: pass, press and bend one in. Two halves, golden goal, penalties — a full match, start to finish.</p>
-    <div class="team-picker">
-      <button id="team-prev" class="arrow" aria-label="Previous team">◀</button>
-      <div class="team-card">
-        <div id="team-kit" class="kit"></div>
-        <div>
-          <div id="team-name" class="team-name">Aurora Rovers</div>
-          <div id="team-rating" class="team-rating">Rating 84</div>
-        </div>
-      </div>
-      <button id="team-next" class="arrow" aria-label="Next team">▶</button>
-    </div>
-    <div class="opts">
-      <button id="diff-btn" class="opt">Difficulty: <b id="diff-label">Pro</b></button>
-      <button id="formation-btn" class="opt">Formation: <b id="formation-label">4-4-2</b></button>
-      <button id="tactic-btn" class="opt">Tactics: <b id="tactic-label">Balanced</b></button>
-      <button id="weather-btn" class="opt">Weather: <b id="weather-label">Night</b></button>
-      <button id="length-btn" class="opt"><b id="length-label">4 min match</b></button>
-      <button id="sound-btn" class="opt"><b id="sound-label">Sound: On</b></button>
-    </div>
-    <div class="actions">
-      <button id="play-btn" class="big primary">▶ KICK OFF</button>
-      <button id="cup-btn" class="big gold">🏆 GOLD CUP</button>
-      <button id="help-btn" class="big">HOW TO PLAY</button>
-    </div>
-    <p class="keys">WASD / arrows move · <b>J</b> pass · <b>K</b> through ball · hold <b>L</b> to shoot (mouse aims the bend) · <b>Shift</b> sprint · <b>Q</b> switch · <b>T</b> sub · <b>P</b> pause · Enter starts</p>
-  </div>
-
-  <div id="help" class="panel" style="display:none">
-    <h2>How to play</h2>
-    <ul class="help-list">
-      <li><b>Move</b> — WASD or arrow keys (touch: left-side stick). The yellow ring marks your player; he follows the ball.</li>
-      <li><b>Pass</b> — J/Z, aimed by your movement direction. <b>Through ball</b> — K/X splits the defence. Mind the offside line!</li>
-      <li><b>Shoot</b> — hold L/C/Space or the mouse to charge; the dashed arrow shows the bend — steer it with the mouse.</li>
-      <li><b>Defend</b> — J tackles. Late or from behind risks fouls, free kicks, cards and penalties.</li>
-      <li><b>Sprint</b> — Shift, but stamina drains; press T for a substitution (3 per match).</li>
-      <li><b>Match</b> — two halves with added time; level knockout games go to golden goal, then a penalty shootout.</li>
-      <li><b>Gold Cup</b> — win three knockout rounds to lift the trophy.</li>
-    </ul>
-    <button id="help-back" class="big primary">BACK</button>
-  </div>
-
-  <div id="pause" class="panel" style="display:none">
-    <h2>PAUSED</h2>
-    <div class="actions col">
-      <button id="resume-btn" class="big primary">RESUME</button>
-      <button id="restart-btn" class="big">RESTART MATCH</button>
-      <button id="quit-btn" class="big">QUIT TO MENU</button>
-    </div>
-  </div>
-
-  <div id="cup" class="panel" style="display:none">
-    <h2>🏆 THE GOLD CUP</h2>
-    <p class="howto">Three knockout rounds. Level after 90 minutes? Golden goal, then penalties.</p>
-    <div id="cup-bracket"></div>
-    <div class="actions">
-      <button id="cup-start" class="big gold">START THE CUP RUN</button>
-      <button id="cup-back" class="big">BACK</button>
-    </div>
-  </div>
-
-  <div id="result" class="panel" style="display:none">
-    <h2 id="result-title">VICTORY!</h2>
-    <p id="result-score" class="result-score"></p>
-    <div id="result-stats"></div>
-    <div class="actions">
-      <button id="result-next" class="big primary">Play again</button>
-      <button id="result-menu" class="big">MAIN MENU</button>
-    </div>
-  </div>
-</div>
-<script type="module" src="src/main.js"></script>
+<canvas id="game" tabindex="0" aria-label="Floodlight Final soccer game: Harbor City in teal against Ember Town in amber. Move with WASD or arrows, pass with J, through ball with K, hold Space to charge a curved shot, press with E, switch player with Q."></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
 </body>
 </html>
