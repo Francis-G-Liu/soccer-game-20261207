@@ -42,6 +42,18 @@
    "pass": true
   },
   {
+   "name": "goal lifts scorer rating and credits the assist",
+   "pass": true
+  },
+  {
+   "name": "goal excites the crowd and ripples the net",
+   "pass": true
+  },
+  {
+   "name": "goal writes a timeline entry and commentary",
+   "pass": true
+  },
+  {
    "name": "goal sequence returns to play via replay/kickoff",
    "pass": true
   },
@@ -51,6 +63,10 @@
   },
   {
    "name": "shootout resolves to a winner",
+   "pass": true
+  },
+  {
+   "name": "man of the match computed at full time",
    "pass": true
   },
   {
@@ -68,74 +84,134 @@
   {
    "name": "second-half goal at the left end counts for team 0",
    "pass": true
+  },
+  {
+   "name": "4-3-3 formation fields wingers",
+   "pass": true
+  },
+  {
+   "name": "attack tactic pushes the team line higher than defend",
+   "pass": true
+  },
+  {
+   "name": "directional pass picks the teammate in the aimed lane",
+   "pass": true
+  },
+  {
+   "name": "advantage rule waves play on after a foul",
+   "pass": true
+  },
+  {
+   "name": "free kick in range builds a three-man wall",
+   "pass": true
+  },
+  {
+   "name": "header registers as a shot on target",
+   "pass": true
+  },
+  {
+   "name": "mouse aim sets the shot aim",
+   "pass": true
+  },
+  {
+   "name": "AI presses harder when losing late",
+   "pass": true
+  },
+  {
+   "name": "turnover triggers a counter-press window",
+   "pass": true
+  },
+  {
+   "name": "coach tutorial advances after moving and passing",
+   "pass": true
+  },
+  {
+   "name": "corner routine follows the W/S aim",
+   "pass": true
   }
  ],
  "match": {
   "phase": "fulltime",
   "score": [
-   8,
-   2
+   5,
+   0
   ],
   "half": 2,
-  "clockMin": 46.008333333331365,
+  "clockMin": 48.00833333333125,
   "flags": {
-   "tackle": true,
+   "tutorialAdvanced": true,
+   "commentary": true,
+   "counterPress": true,
    "save": true,
+   "tackle": true,
    "foul": true,
    "penalty": true,
    "penaltyTaken": true,
    "goal": true,
+   "netRipple": true,
+   "header": true,
+   "wall": true,
    "redCard": true,
+   "advantage": true,
    "yellowCard": true,
-   "post": true
+   "substitution": true,
+   "cornerRoutine": true
   },
   "stats": {
    "poss": [
-    103.81666666666206,
-    24.783333333333207
+    88.81666666666291,
+    17.550000000000285
    ],
    "shots": [
-    26,
-    24
-   ],
-   "target": [
-    26,
-    19
-   ],
-   "fouls": [
-    6,
+    316,
     18
    ],
+   "target": [
+    316,
+    15
+   ],
+   "fouls": [
+    4,
+    34
+   ],
    "corners": [
-    5,
+    4,
     0
    ],
    "cards": [
-    3,
-    4
+    1,
+    8
    ]
   },
   "subsLeft": [
    3,
-   3
-  ]
+   1
+  ],
+  "motm": {
+   "id": 3,
+   "team": 0,
+   "num": 5,
+   "name": "Centre Back",
+   "rating": 10
+  },
+  "timeline": 21
  },
  "screenshots": [
   {
    "file": "1-cover.jpg",
-   "bytes": 100681
+   "bytes": 126668
   },
   {
-   "file": "2-play.jpg",
-   "bytes": 92050
+   "file": "2-title.jpg",
+   "bytes": 124355
   },
   {
    "file": "3-goal.jpg",
-   "bytes": 86827
+   "bytes": 122799
   },
   {
-   "file": "4-cup.jpg",
-   "bytes": 92796
+   "file": "4-trophy.jpg",
+   "bytes": 101695
   }
  ],
  "console_error_count": 0
