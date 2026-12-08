@@ -1,149 +1,151 @@
-// Synthesized match audio with WebAudio: whistle, kicks, crowd bed and goal roar.
-// Everything is generated in code, so the game ships no sound files.
+// Synthesized match audio for Floodlight Final II — no files, no network.
+// Crowd bed, whistles, kicks, saves and a goal roar are all WebAudio.
+// The crowd swells with the on-screen Mexican wave after goals.
 
 export function createAudio() {
   let ctx = null;
   let master = null;
   let crowdGain = null;
   let muted = false;
-  let crowdLevel = 0.12;
 
   function ensure() {
-    if (ctx) {
-      if (ctx.state === "suspended") ctx.resume();
+    if (ctx) return true;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : 0.5;
+      master.connect(ctx.destination);
+      startCrowd();
       return true;
+    } catch (err) {
+      return false;
     }
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) return false;
-    ctx = new Ctor();
-    master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.55;
-    master.connect(ctx.destination);
-    startCrowdBed();
-    return true;
   }
 
   function noiseBuffer(seconds) {
-    const rate = ctx.sampleRate;
-    const buffer = ctx.createBuffer(1, Math.floor(rate * seconds), rate);
+    const len = Math.floor(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.04 * white) / 1.04;
+      data[i] = last * 3.2;
+    }
     return buffer;
   }
 
-  function startCrowdBed() {
-    const source = ctx.createBufferSource();
-    source.buffer = noiseBuffer(3);
-    source.loop = true;
+  function startCrowd() {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(3);
+    src.loop = true;
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
     filter.frequency.value = 700;
-    filter.Q.value = 0.45;
+    filter.Q.value = 0.4;
     crowdGain = ctx.createGain();
-    crowdGain.gain.value = crowdLevel;
-    source.connect(filter);
+    crowdGain.gain.value = 0.05;
+    src.connect(filter);
     filter.connect(crowdGain);
     crowdGain.connect(master);
-    source.start();
+    src.start();
   }
 
-  function blip(freq, seconds, type, volume, slideTo) {
+  function tone(freq, dur, type, vol, slideTo) {
     if (!ensure()) return;
+    const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    const now = ctx.currentTime;
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + seconds);
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + seconds);
+    osc.type = type || "sine";
+    osc.frequency.setValueAtTime(freq, t);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(slideTo, 1), t + dur);
+    gain.gain.setValueAtTime(vol || 0.2, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain);
     gain.connect(master);
-    osc.start(now);
-    osc.stop(now + seconds + 0.02);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
   }
 
-  function thump(volume, freq) {
+  function thump(dur, vol, freq) {
     if (!ensure()) return;
-    const source = ctx.createBufferSource();
-    source.buffer = noiseBuffer(0.12);
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(0.25);
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = freq || 420;
     const gain = ctx.createGain();
-    const now = ctx.currentTime;
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    source.connect(filter);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(filter);
     filter.connect(gain);
     gain.connect(master);
-    source.start(now);
+    src.start(t);
+    src.stop(t + dur + 0.02);
   }
 
   return {
     unlock() {
-      ensure();
+      if (ensure() && ctx.state === "suspended") ctx.resume();
     },
     setMuted(value) {
       muted = value;
-      if (master) master.gain.value = muted ? 0 : 0.55;
-    },
-    isMuted() {
-      return muted;
+      if (master) master.gain.value = muted ? 0 : 0.5;
     },
     setCrowd(level) {
-      crowdLevel = Math.max(0.05, Math.min(0.5, level));
-      if (crowdGain && ctx) crowdGain.gain.setTargetAtTime(crowdLevel, ctx.currentTime, 0.4);
+      if (crowdGain && ctx) {
+        crowdGain.gain.setTargetAtTime(0.035 + level * 0.11, ctx.currentTime, 0.6);
+      }
     },
-    whistle(times) {
-      if (!ensure()) return;
-      const count = times || 1;
-      for (let i = 0; i < count; i++) {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        const now = ctx.currentTime + i * 0.28;
-        osc.type = "square";
-        osc.frequency.value = 2350;
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(0.16, now + 0.015);
-        gain.gain.setValueAtTime(0.16, now + 0.16);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-        osc.connect(gain);
-        gain.connect(master);
-        osc.start(now);
-        osc.stop(now + 0.22);
+    crowdSwell() {
+      if (!crowdGain || !ctx) return;
+      const t = ctx.currentTime;
+      crowdGain.gain.cancelScheduledValues(t);
+      crowdGain.gain.setValueAtTime(0.22, t);
+      crowdGain.gain.exponentialRampToValueAtTime(0.07, t + 4.5);
+    },
+    whistle(count) {
+      for (let i = 0; i < (count || 1); i++) {
+        setTimeout(() => tone(2350, 0.16, "square", 0.06, 2250), i * 210);
       }
     },
     kick(power) {
-      thump(0.25 + (power || 0) * 0.5, 380 + (power || 0) * 500);
+      thump(0.14, 0.25 + (power || 0.5) * 0.3, 380);
     },
     pass() {
-      thump(0.16, 520);
+      thump(0.09, 0.16, 520);
+    },
+    touch() {
+      thump(0.05, 0.07, 700);
+    },
+    tackle() {
+      thump(0.12, 0.22, 300);
+    },
+    bounce() {
+      thump(0.06, 0.08, 600);
     },
     post() {
-      blip(880, 0.35, "triangle", 0.2, 660);
+      tone(1240, 0.35, "triangle", 0.16, 900);
     },
     save() {
-      thump(0.4, 300);
-      blip(320, 0.12, "sine", 0.12, 180);
+      thump(0.16, 0.28, 350);
+      tone(660, 0.18, "sine", 0.1, 880);
     },
     goal() {
-      if (!ensure()) return;
-      this.setCrowd(0.48);
-      const notes = [523, 659, 784, 1046];
-      notes.forEach((freq, i) => {
-        setTimeout(() => blip(freq, 0.3, "triangle", 0.18), i * 110);
-      });
-      setTimeout(() => this.setCrowd(0.2), 2600);
-    },
-    groan() {
-      blip(220, 0.5, "sawtooth", 0.07, 150);
+      tone(523, 0.16, "triangle", 0.16);
+      setTimeout(() => tone(659, 0.16, "triangle", 0.16), 120);
+      setTimeout(() => tone(784, 0.3, "triangle", 0.18), 240);
+      setTimeout(() => tone(1046, 0.45, "triangle", 0.16), 380);
     },
     card() {
-      blip(1180, 0.1, "square", 0.08);
+      tone(880, 0.12, "square", 0.07);
+      setTimeout(() => tone(880, 0.12, "square", 0.07), 160);
     },
     ui() {
-      blip(660, 0.06, "sine", 0.08);
+      tone(740, 0.07, "sine", 0.1);
     },
   };
 }

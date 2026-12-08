@@ -1,14 +1,14 @@
-// Deterministic random source: a small xorshift generator seeded per match,
-// so screenshot staging and replays always land on the same scene.
+// Deterministic random source so screenshot staging and tests replay exactly.
+// A tiny mulberry32 generator: same seed, same match, every time.
 
 export function makeRng(seed) {
-  let s = (seed >>> 0) || 1;
+  let state = (seed >>> 0) || 1;
   function next() {
-    s ^= s << 13;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    s >>>= 0;
-    return s / 4294967296;
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
   return {
     next,
@@ -24,17 +24,14 @@ export function makeRng(seed) {
     chance(p) {
       return next() < p;
     },
-    sign() {
-      return next() < 0.5 ? -1 : 1;
-    },
   };
 }
 
 export function seedFromQuery(search) {
   const params = new URLSearchParams(search || "");
   const raw = params.get("seed");
-  const value = raw === null ? NaN : Number(raw);
-  return Number.isFinite(value) ? Math.floor(value) : 20261208;
+  const n = raw === null ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.floor(n) : 20261208;
 }
 
 export function shotFromQuery(search) {

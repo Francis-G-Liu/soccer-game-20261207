@@ -1,208 +1,194 @@
-// Laws of the game: clock and periods, goals, fouls and cards, offside,
-// advantage, and every restart from throw-in to penalty shootout.
+// Match laws for Floodlight Final II: clock and stoppage time, goals and the
+// slow-motion replay, restarts with walls, fouls and cards, offside judged
+// at the pass, advantage, substitutions, golden-goal extra time and the
+// penalty shootout. The simulation calls in here; this file owns the rules.
 
-import { MATCH, PITCH, clamp } from "./config.js";
-import { giveBall, kickPass, releaseBall } from "./physics.js";
-import { banner, goalX, keeperOf, nearestOutfield, placeForKickoff, recordEvent, say, swapSides, teamPlayers } from "./state.js";
+import { MATCH, PITCH, clamp, dist } from "./config.js";
+import { giveBall, kickPass, kickShot, movePlayerToward } from "./physics.js";
+import { banner, goalX, keeperOf, placeForKickoff, playerById, recordEvent, say, swapSides, teamPlayers } from "./state.js";
+
+function rollStoppage(match) {
+  const rng = match.rng;
+  match.stoppage = rng ? rng.int(1, MATCH.stoppageCap) : 3;
+  match.stoppageRolled = true;
+}
 
 export function advanceClock(match, dt, audio, onFullTime) {
   if (match.phase !== "play" && match.phase !== "restart") return;
-  const gameRate = (MATCH.halfGameMinutes * 60) / match.halfSeconds;
-  const prevMinutes = match.gameMinutes;
-  match.gameMinutes += (dt * gameRate) / 60;
-  if (!match.stoppageRolled) {
-    const periodEnd = match.period === 1 ? 45 : match.period === 2 ? 90 : 100;
-    if (match.gameMinutes > periodEnd - 1) {
-      match.stoppage = match.rng.int(1, MATCH.stoppageCap);
-      match.stoppageRolled = true;
+  const rate = (match.period === 3 ? MATCH.extraTimeMinutes : MATCH.halfGameMinutes) / match.halfSeconds;
+  match.clockSeconds += dt;
+  match.gameMinutes += dt * rate;
+  if (match.period === 1) {
+    if (match.gameMinutes >= 45 && !match.stoppageRolled) rollStoppage(match);
+    if (match.gameMinutes >= 45 + match.stoppage) {
+      banner(match, "HALF TIME", 3);
+      say(match, "Half time. The teams change ends after the break.", 5);
+      if (audio) audio.whistle(2);
+      match.period = 2;
+      match.gameMinutes = 45;
+      match.stoppage = 0;
+      match.stoppageRolled = false;
+      swapSides(match);
+      placeForKickoff(match, 1 - match.kickoffTeam);
+      match.restartTimer = 2.2;
     }
-  }
-  const endMinute = match.period === 1 ? 45 + match.stoppage : match.period === 2 ? 90 + match.stoppage : 100;
-  if (match.gameMinutes >= endMinute) {
-    if (match.period === 1) {
-      endHalf(match, audio);
-    } else if (match.period === 2) {
+  } else if (match.period === 2) {
+    if (match.gameMinutes >= 90 && !match.stoppageRolled) rollStoppage(match);
+    if (match.gameMinutes >= 90 + match.stoppage) {
       if (match.score[0] === match.score[1] && match.cup) {
-        startExtraTime(match, audio);
+        match.period = 3;
+        match.gameMinutes = 90;
+        match.stoppage = 0;
+        match.stoppageRolled = false;
+        banner(match, "EXTRA TIME — GOLDEN GOAL", 3.2);
+        say(match, "Level at ninety! Golden-goal extra time: next goal wins the tie.", 5);
+        if (audio) audio.whistle(2);
+        placeForKickoff(match, match.kickoffTeam);
+        match.restartTimer = 2.2;
       } else {
         finishMatch(match, audio, onFullTime);
       }
-    } else {
+    }
+  } else if (match.period === 3) {
+    if (match.gameMinutes >= 90 + MATCH.extraTimeMinutes) {
       if (match.score[0] === match.score[1]) startShootout(match, audio);
       else finishMatch(match, audio, onFullTime);
     }
   }
-  if (Math.floor(prevMinutes) !== Math.floor(match.gameMinutes) && match.gameMinutes > 89 && match.period === 2) {
-    say(match, "Into the closing minutes. Every touch matters now.", 4);
-  }
-}
-
-function endHalf(match, audio) {
-  if (audio) audio.whistle(2);
-  swapSides(match);
-  match.period = 2;
-  match.gameMinutes = 45;
-  match.stoppage = 0;
-  match.stoppageRolled = false;
-  banner(match, "HALF TIME", 3);
-  say(match, "Half time. The teams switch ends for the second half.", 5);
-  recordEvent(match, "Half time " + match.score[0] + "-" + match.score[1]);
-  placeForKickoff(match, 1 - match.kickoffTeam);
-  match.restartTimer = 2.2;
-}
-
-function startExtraTime(match, audio) {
-  if (audio) audio.whistle(2);
-  match.period = 3;
-  match.gameMinutes = 90;
-  match.stoppage = 0;
-  match.stoppageRolled = true;
-  banner(match, "EXTRA TIME - GOLDEN GOAL", 3.2);
-  say(match, "Level at full time. Golden goal extra time: next goal wins.", 6);
-  placeForKickoff(match, match.rng.int(0, 1));
-  match.restartTimer = 2.2;
 }
 
 export function finishMatch(match, audio, onFullTime) {
-  if (audio) audio.whistle(3);
   match.phase = "fulltime";
-  const shootoutWinner = match.shootout && match.shootout.done ? match.winner : null;
-  match.winner = shootoutWinner !== null ? shootoutWinner : match.score[0] > match.score[1] ? 0 : match.score[1] > match.score[0] ? 1 : null;
-  match.endReason = match.winner === null ? "Honours even at full time." : "Full time.";
+  match.winner = match.score[0] === match.score[1] ? null : match.score[0] > match.score[1] ? 0 : 1;
   banner(match, "FULL TIME", 4);
-  say(match, "Full time: Harbor City " + match.score[0] + ", Ember Town " + match.score[1] + ".", 8);
-  recordEvent(match, "Full time " + match.score[0] + "-" + match.score[1]);
+  if (audio) audio.whistle(3);
+  recordEvent(match, "Full time: " + match.score[0] + "-" + match.score[1]);
   if (onFullTime) onFullTime(match);
 }
 
 export function onGoal(match, scoringTeam, audio) {
   match.score[scoringTeam] += 1;
-  match.lastScorer = scoringTeam;
-  match.celebrateTimer = 3.4;
-  match.phase = "celebrate";
-  match.momentum = clamp(match.momentum + (scoringTeam === 0 ? 0.35 : -0.35), -1, 1);
-  const scorer = match.ball.lastTouchPlayer;
-  for (const p of match.players) {
-    if (p.team === scoringTeam) p.celebrate = 2.6;
-  }
-  if (audio) audio.goal();
-  banner(match, "GOAL! " + (scoringTeam === 0 ? "HARBOR CITY" : "EMBER TOWN"), 3.2);
-  say(match, "Goal! The crowd erupts as the ball ripples the net.", 5);
-  recordEvent(match, "Goal " + match.score[0] + "-" + match.score[1]);
-  match.replayMode = { timer: 0, duration: 3.2, scorerId: scorer };
   match.ball.owner = null;
-  match.ball.vx *= 0.25;
-  match.ball.vy *= 0.25;
+  match.ball.shotBy = null;
+  const scorer = playerById(match, match.ball.lastTouchPlayer);
+  match.lastScorer = scorer && scorer.team === scoringTeam ? scorer : null;
+  const scorerName = match.lastScorer ? "No. " + match.lastScorer.number : "The attack";
+  banner(match, "GOAL! " + (scoringTeam === 0 ? "HARBOR CITY" : "EMBER TOWN"), 3.4);
+  say(match, scorerName + " scores! " + match.score[0] + "-" + match.score[1] + ". The crowd wave rolls around the ground!", 5);
+  recordEvent(match, "Goal for " + (scoringTeam === 0 ? "Harbor City" : "Ember Town") + " (" + match.score[0] + "-" + match.score[1] + ")");
+  match.crowdEnergy = 1;
+  match.momentum = clamp(match.momentum + (scoringTeam === 0 ? 0.45 : -0.45), -1, 1);
+  for (const p of match.players) {
+    if (p.team === scoringTeam && p.onPitch) p.celebrate = 2.6;
+  }
+  // Slow-motion replay of the last few seconds, then the celebration.
+  const frames = match.replay.slice(-180);
+  match.replayMode = frames.length > 30 ? { timer: 0, frames, scoringTeam } : null;
+  match.phase = "celebrate";
+  match.celebrateTimer = match.replayMode ? MATCH.replaySeconds + 1.6 : 3.4;
+  if (audio) {
+    audio.goal();
+    audio.crowdSwell();
+  }
   if (match.period === 3) {
-    match.endReason = "Golden goal winner.";
-    setTimeout(() => {}, 0);
+    // Golden goal: the next kickoff never comes.
+    match.celebrateTimer = match.replayMode ? MATCH.replaySeconds + 1.2 : 3;
+    match.goldenGoal = scoringTeam;
   }
 }
 
 export function afterCelebration(match, audio, onFullTime) {
   match.replayMode = null;
-  if (match.period === 3) {
+  for (const p of match.players) p.celebrate = 0;
+  if (match.goldenGoal !== undefined && match.goldenGoal !== null) {
+    match.winner = match.goldenGoal;
     finishMatch(match, audio, onFullTime);
     return;
   }
-  placeForKickoff(match, 1 - match.lastScorer);
-  match.restartTimer = 1.1;
+  if (match.period === 3 && match.score[0] !== match.score[1]) {
+    finishMatch(match, audio, onFullTime);
+    return;
+  }
+  placeForKickoff(match, 1 - (match.lastScorer ? match.lastScorer.team : match.kickoffTeam));
+  say(match, "Back to the centre circle. " + match.score[0] + "-" + match.score[1] + ".", 3.5);
 }
 
 export function handleOutOfBounds(match, kind, audio) {
   const ball = match.ball;
   const lastTeam = ball.lastTouchTeam;
-  const other = 1 - lastTeam;
-  if (kind === "touchline") {
-    const y = ball.y < PITCH.width / 2 ? 0.4 : PITCH.width - 0.4;
-    setupRestart(match, "throw", other, clamp(ball.x, 1, PITCH.length - 1), y, audio);
-    say(match, "Out for a throw-in.", 2.6);
+  if (kind === "throwin") {
+    const team = 1 - lastTeam;
+    const y = ball.y < 0 ? 0.6 : PITCH.width - 0.6;
+    setupRestart(match, "throwin", team, clamp(ball.x, 2, PITCH.length - 2), y, audio);
+    say(match, "Throw-in. Quick hands keep the tempo up.", 2.6);
     return;
   }
-  const exitedLeft = ball.x < PITCH.length / 2;
-  const defendingTeam = exitedLeft ? (match.attackDir[0] > 0 ? 0 : 1) : (match.attackDir[0] > 0 ? 1 : 0);
+  // Goal line: corner if a defender touched last, goal kick otherwise.
+  const atRight = ball.x > PITCH.length / 2;
+  const defendingTeam = atRight ? (match.attackDir[0] > 0 ? 1 : 0) : (match.attackDir[0] > 0 ? 0 : 1);
   if (lastTeam === defendingTeam) {
-    const gx = exitedLeft ? 0 : PITCH.length;
-    const cy = ball.y < PITCH.width / 2 ? 0.5 : PITCH.width - 0.5;
-    match.stats[other].corners += 1;
-    setupRestart(match, "corner", other, gx + (exitedLeft ? 0.5 : -0.5), cy, audio);
-    say(match, "Corner kick. Big chance from the flag.", 3.2);
+    const team = 1 - defendingTeam;
+    match.stats[team].corners += 1;
+    const cx = atRight ? PITCH.length - 0.6 : 0.6;
+    const cy = ball.y < PITCH.width / 2 ? 0.6 : PITCH.width - 0.6;
+    setupRestart(match, "corner", team, cx, cy, audio);
+    say(match, "Corner! Everyone up for this one.", 3);
   } else {
-    const gx = exitedLeft ? PITCH.sixLength : PITCH.length - PITCH.sixLength;
+    const gx = atRight ? PITCH.length - PITCH.sixLength : PITCH.sixLength;
     setupRestart(match, "goalkick", defendingTeam, gx, PITCH.width / 2, audio);
-    say(match, "Goal kick. The keeper resets play.", 2.8);
+    say(match, "Goal kick. The keeper takes his time.", 2.6);
   }
 }
 
 export function setupRestart(match, type, team, x, y, audio) {
-  const taker = type === "goalkick" || type === "penalty" ? keeperOrNearest(match, team, x, y, type) : nearestOutfield(match, team, x, y);
-  match.ball.x = x;
-  match.ball.y = y;
+  match.restart = { type, team, x, y };
+  match.restartTimer = type === "penalty" ? 1.6 : 1.1;
+  match.phase = "restart";
+  match.ball.owner = null;
   match.ball.vx = 0;
   match.ball.vy = 0;
   match.ball.z = 0;
   match.ball.vz = 0;
-  match.ball.owner = null;
   match.ball.shotBy = null;
-  match.ball.passTarget = null;
-  match.ball.offsideWatch = null;
+  match.ball.x = x;
+  match.ball.y = y;
+  // Move a taker to the ball and clear opponents for free kicks / penalties.
+  const taker = type === "penalty"
+    ? teamPlayers(match, team).filter((p) => p.role === "ST")[0] || teamPlayers(match, team)[9]
+    : teamPlayers(match, team).filter((p) => p.role !== "GK").sort((a, b) => dist(a.x, a.y, x, y) - dist(b.x, b.y, x, y))[0];
   if (taker) {
-    taker.x = x - match.attackDir[team] * (type === "penalty" ? 1.4 : 0.7);
+    taker.x = x - match.attackDir[team] * 1.2;
     taker.y = y;
-    taker.vx = 0;
-    taker.vy = 0;
+    taker.face = Math.atan2(PITCH.width / 2 - y, goalX(match, team, false) - x);
     match.ball.owner = taker.id;
+    match.restart.takerId = taker.id;
   }
-  match.restart = { type, team, x, y, takerId: taker ? taker.id : null };
-  match.restartTimer = type === "penalty" ? 1.6 : 1.0;
-  match.phase = "restart";
+  if (type === "freekick" || type === "penalty") {
+    const gx = goalX(match, team, false);
+    const dirToGoal = Math.sign(gx - x) || 1;
+    const wallX = x + dirToGoal * 9.15;
+    const defenders = teamPlayers(match, 1 - team).filter((p) => p.role !== "GK").sort((a, b) => dist(a.x, a.y, x, y) - dist(b.x, b.y, x, y));
+    const wallCount = type === "penalty" ? 0 : 3;
+    for (let i = 0; i < defenders.length; i++) {
+      const d = defenders[i];
+      if (i < wallCount) {
+        d.x = clamp(wallX, 1, PITCH.length - 1);
+        d.y = clamp(y + (i - 1) * 0.9, 1, PITCH.width - 1);
+      } else if (type === "penalty") {
+        d.x = clamp(x - dirToGoal * 6, 1, PITCH.length - 1);
+        d.y = clamp(PITCH.width / 2 + (i % 2 === 0 ? -12 : 12), 1, PITCH.width - 1);
+      } else if (dist(d.x, d.y, x, y) < 9.15) {
+        d.x = clamp(x + dirToGoal * 9.6, 1, PITCH.length - 1);
+      }
+    }
+    const keeper = keeperOf(match, 1 - team);
+    if (keeper) {
+      keeper.x = gx - dirToGoal * 0.8;
+      keeper.y = PITCH.width / 2;
+      keeper.dive = 0;
+    }
+  }
   if (audio) audio.whistle(1);
-  if (type === "freekick") arrangeWall(match, team, x, y);
-  spreadForRestart(match, type, team, x, y);
-}
-
-function keeperOrNearest(match, team, x, y, type) {
-  if (type === "goalkick") return keeperOf(match, team);
-  return nearestOutfield(match, team, x, y);
-}
-
-function arrangeWall(match, attackingTeam, x, y) {
-  const defending = 1 - attackingTeam;
-  const gx = goalX(match, defending, true);
-  const towardGoal = Math.atan2(PITCH.width / 2 - y, gx - x);
-  const wallX = x + Math.cos(towardGoal) * 9.15;
-  const wallY = y + Math.sin(towardGoal) * 9.15;
-  const defenders = teamPlayers(match, defending)
-    .filter((p) => p.role !== "GK")
-    .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))
-    .slice(0, 4);
-  defenders.forEach((p, i) => {
-    const side = i - (defenders.length - 1) / 2;
-    p.x = wallX + Math.cos(towardGoal + Math.PI / 2) * side * 0.8;
-    p.y = wallY + Math.sin(towardGoal + Math.PI / 2) * side * 0.8;
-    p.face = towardGoal + Math.PI;
-    p.vx = 0;
-    p.vy = 0;
-  });
-}
-
-function spreadForRestart(match, type, team, x, y) {
-  for (const p of match.players) {
-    if (!p.onPitch || p.sentOff) continue;
-    if (match.restart && p.id === match.restart.takerId) continue;
-    const d = Math.hypot(p.x - x, p.y - y);
-    const minDist = type === "kickoff" ? 9.15 : type === "penalty" ? 9.15 : 4;
-    if (d < minDist) {
-      const away = Math.atan2(p.y - y, p.x - x);
-      p.x = clamp(x + Math.cos(away) * minDist, 1, PITCH.length - 1);
-      p.y = clamp(y + Math.sin(away) * minDist, 1, PITCH.width - 1);
-    }
-    if (type === "penalty" && p.role === "GK" && p.team !== team) {
-      const gx = goalX(match, p.team, true);
-      p.x = gx + (gx === 0 ? 0.4 : -0.4);
-      p.y = PITCH.width / 2;
-    }
-  }
 }
 
 export function takeRestart(match, audio) {
@@ -211,112 +197,108 @@ export function takeRestart(match, audio) {
     match.phase = "play";
     return;
   }
-  const taker = match.players.find((p) => p.id === restart.takerId);
-  if (!taker) {
-    match.phase = "play";
-    match.restart = null;
+  const taker = playerById(match, restart.takerId) || teamPlayers(match, restart.team).filter((p) => p.role !== "GK")[0];
+  match.phase = "play";
+  if (!taker) return;
+  const dir = match.attackDir[restart.team];
+  if (restart.type === "kickoff") {
+    const mate = teamPlayers(match, restart.team).filter((p) => p.id !== taker.id && p.role === "CM")[0];
+    if (mate) kickPass(match, taker, mate.x, mate.y, 11, 0);
     return;
   }
-  const dir = match.attackDir[restart.team];
   if (restart.type === "penalty") {
     const gx = goalX(match, restart.team, false);
-    const aimY = PITCH.width / 2 + match.rng.sign() * match.rng.range(1.6, 3.1);
-    releaseBall(match, dir * 24, (aimY - match.ball.y) * 2.2, 1.4, match.rng.range(-0.25, 0.25));
-    match.ball.shotBy = taker.id;
-    match.ball.lastTouchTeam = restart.team;
-    match.ball.lastTouchPlayer = taker.id;
-    match.stats[restart.team].shots += 1;
-    match.stats[restart.team].onTarget += 1;
+    const rng = match.rng;
+    const aimY = PITCH.width / 2 + (rng && rng.chance(0.5) ? 2.9 : -2.9);
+    kickShot(match, taker, gx, aimY, 0.92, 0.15);
+    banner(match, "PENALTY!", 2);
     if (audio) audio.kick(1);
-    say(match, "Penalty struck toward the corner!", 3.4);
-  } else if (restart.type === "corner") {
-    const gx = goalX(match, restart.team, false);
-    kickPass(match, taker, gx - dir * match.rng.range(6, 11), PITCH.width / 2 + match.rng.range(-4, 4), 15, 4.6);
-    if (audio) audio.kick(0.7);
-    say(match, "Whipped in from the corner!", 3.2);
-  } else if (restart.type === "goalkick") {
-    kickPass(match, taker, taker.x + dir * match.rng.range(28, 40), PITCH.width / 2 + match.rng.range(-12, 12), 20, 5.4);
-    if (audio) audio.kick(0.8);
-  } else if (restart.type === "throw") {
-    const mate = nearestOutfield(match, restart.team, taker.x + dir * 6, taker.y + (taker.y < PITCH.width / 2 ? 5 : -5));
-    if (mate && mate.id !== taker.id) kickPass(match, taker, mate.x, mate.y, 10, 1.6);
-    else kickPass(match, taker, taker.x + dir * 7, taker.y + (taker.y < PITCH.width / 2 ? 5 : -5), 10, 1.6);
-    if (audio) audio.pass();
-  } else if (restart.type === "freekick") {
-    const gx = goalX(match, restart.team, false);
-    const dGoal = Math.abs(gx - match.ball.x);
-    if (dGoal < 34) {
-      releaseBall(match, dir * 23, (PITCH.width / 2 + match.rng.range(-2.8, 2.8) - match.ball.y) * 1.7, 4.2, match.rng.range(-0.5, 0.5));
-      match.ball.shotBy = taker.id;
-      match.ball.lastTouchTeam = restart.team;
-      match.ball.lastTouchPlayer = taker.id;
-      match.stats[restart.team].shots += 1;
-      if (audio) audio.kick(0.95);
-      say(match, "Curled over the wall!", 3.4);
-    } else {
-      kickPass(match, taker, taker.x + dir * 12, taker.y + match.rng.range(-6, 6), 13, 1.2);
-      if (audio) audio.pass();
-    }
-  } else {
-    const mate = nearestOutfield(match, restart.team, taker.x - dir * 6, taker.y + 4);
-    if (mate && mate.id !== taker.id) kickPass(match, taker, mate.x, mate.y, 11, 0);
-    else giveBall(match, taker);
-    if (audio) audio.pass();
-    say(match, "We are under way.", 2.6);
+    return;
   }
-  match.restart = null;
-  match.phase = "play";
+  if (restart.type === "corner") {
+    const gx = goalX(match, restart.team, false);
+    kickPass(match, taker, gx - dir * 7, PITCH.width / 2 + (restart.y < PITCH.width / 2 ? 2 : -2), 15, 5.5);
+    if (audio) audio.pass();
+    return;
+  }
+  if (restart.type === "freekick") {
+    const gx = goalX(match, restart.team, false);
+    const distGoal = dist(taker.x, taker.y, gx, PITCH.width / 2);
+    if (distGoal < 30) {
+      kickShot(match, taker, gx, PITCH.width / 2 + (taker.y < PITCH.width / 2 ? 2.4 : -2.4), 0.8, 0.55);
+      say(match, "Free kick curled over the wall!", 3);
+      if (audio) audio.kick(0.9);
+    } else {
+      const mate = teamPlayers(match, restart.team).filter((p) => p.id !== taker.id && p.role !== "GK").sort((a, b) => dist(a.x, a.y, gx, PITCH.width / 2) - dist(b.x, b.y, gx, PITCH.width / 2))[0];
+      if (mate) kickPass(match, taker, mate.x, mate.y, 13, 2);
+    }
+    return;
+  }
+  // Throw-in / goal kick: simple distribution to a teammate.
+  const mates = teamPlayers(match, restart.team).filter((p) => p.id !== taker.id && p.role !== "GK");
+  mates.sort((a, b) => dist(a.x, a.y, taker.x, taker.y) - dist(b.x, b.y, taker.x, taker.y));
+  const mate = restart.type === "goalkick" ? mates[Math.min(3, mates.length - 1)] : mates[0];
+  if (mate) kickPass(match, taker, mate.x, mate.y, restart.type === "goalkick" ? 17 : 10, restart.type === "goalkick" ? 4 : 0);
+  if (audio) audio.pass();
+}
+
+export function isInPenaltyBox(match, defendingTeam, x, y) {
+  const gx = goalX(match, defendingTeam, true);
+  const inX = gx === 0 ? x <= PITCH.boxLength : x >= PITCH.length - PITCH.boxLength;
+  const inY = Math.abs(y - PITCH.width / 2) <= PITCH.boxWidth / 2;
+  return inX && inY;
 }
 
 export function onFoul(match, offender, victim, fromBehind, audio) {
+  if (!offender || !victim) return;
   match.stats[offender.team].fouls += 1;
-  const inBox = isInPenaltyBox(match, offender.team, victim.x, victim.y);
-  const advantagePossible = match.ball.owner === victim.id && victim.x * match.attackDir[victim.team] > 0;
-  const attackingThird = match.attackDir[victim.team] > 0 ? victim.x > PITCH.length * 0.62 : victim.x < PITCH.length * 0.38;
-  if (!inBox && attackingThird && match.rng.chance(0.45)) {
-    match.advantage = { team: victim.team, timer: 2.2, offenderId: offender.id, x: victim.x, y: victim.y, fromBehind };
-    banner(match, "ADVANTAGE", 1.6);
-    say(match, "Play on! The referee waves advantage.", 3.4);
+  // A foul in the box is always a penalty: advantage never applies there.
+  if (isInPenaltyBox(match, offender.team, victim.x, victim.y)) {
+    applyFoul(match, offender, victim, fromBehind, audio);
     return;
   }
-  applyCard(match, offender, fromBehind, inBox, audio);
-  if (inBox) {
+  // Advantage: if the fouled side keeps a promising attack, play on briefly.
+  const victimTeam = victim.team;
+  const dir = match.attackDir[victimTeam];
+  const promising = (victim.x * dir > PITCH.length * 0.3 * dir + (dir > 0 ? 0 : PITCH.length * 0.4)) || dist(victim.x, victim.y, goalX(match, victimTeam, false), PITCH.width / 2) < 32;
+  if (promising && !fromBehind && match.ball.owner === victim.id) {
+    match.advantage = { team: victimTeam, timer: 2.2, x: victim.x, y: victim.y, offenderId: offender.id, fromBehind };
+    say(match, "Advantage played! The referee lets it flow.", 2.6);
+    return;
+  }
+  applyFoul(match, offender, victim, fromBehind, audio);
+}
+
+function applyFoul(match, offender, victim, fromBehind, audio) {
+  const rng = match.rng;
+  const reckless = fromBehind || (rng ? rng.chance(0.3) : false);
+  if (reckless) {
+    offender.yellows += 1;
+    if (offender.yellows >= MATCH.yellowLimit) {
+      offender.sentOff = true;
+      offender.onPitch = false;
+      banner(match, "RED CARD — No. " + offender.number + " SENT OFF", 3);
+      say(match, "Second yellow! " + (offender.team === 0 ? "Harbor City" : "Ember Town") + " are down to ten.", 4.5);
+      recordEvent(match, "Red card: No. " + offender.number + " (" + (offender.team === 0 ? "HAR" : "EMB") + ")");
+      if (match.controlledId === offender.id) match.controlledId = null;
+    } else {
+      banner(match, "YELLOW CARD — No. " + offender.number, 2.6);
+      say(match, "Booked for the challenge. One more and he walks.", 3.5);
+      recordEvent(match, "Yellow card: No. " + offender.number + " (" + (offender.team === 0 ? "HAR" : "EMB") + ")");
+    }
+    if (audio) audio.card();
+  }
+  if (audio) audio.whistle(1);
+  if (isInPenaltyBox(match, offender.team, victim.x, victim.y)) {
     const gx = goalX(match, victim.team, false);
     const spotX = gx === 0 ? PITCH.spotDistance : PITCH.length - PITCH.spotDistance;
     setupRestart(match, "penalty", victim.team, spotX, PITCH.width / 2, audio);
     banner(match, "PENALTY!", 2.6);
-    say(match, "Penalty! The foul was inside the box.", 4);
-    recordEvent(match, "Penalty to " + (victim.team === 0 ? "Harbor" : "Ember"));
+    say(match, "Foul in the box — penalty! The keeper readies his dive.", 4);
+    recordEvent(match, "Penalty to " + (victim.team === 0 ? "Harbor City" : "Ember Town"));
   } else {
-    setupRestart(match, "freekick", victim.team, victim.x, victim.y, audio);
-    banner(match, "FREE KICK", 2);
-    say(match, "Free kick. The wall lines up at 9.15 metres.", 3.6);
-  }
-}
-
-function applyCard(match, offender, fromBehind, inBox, audio) {
-  const severity = (fromBehind ? 0.55 : 0.2) + (inBox ? 0.15 : 0) + match.rng.next() * 0.3;
-  if (severity > 0.92) {
-    offender.sentOff = true;
-    banner(match, "RED CARD", 2.8);
-    say(match, "Straight red! The offender walks.", 4.4);
-    recordEvent(match, "Red card " + (offender.team === 0 ? "Harbor" : "Ember"));
-    if (audio) audio.card();
-    return;
-  }
-  if (severity > 0.5) {
-    offender.yellows += 1;
-    if (offender.yellows >= MATCH.yellowLimit) {
-      offender.sentOff = true;
-      banner(match, "SECOND YELLOW - OFF", 2.8);
-      say(match, "Second yellow. He is sent off.", 4.4);
-      recordEvent(match, "Sent off " + (offender.team === 0 ? "Harbor" : "Ember"));
-    } else {
-      banner(match, "YELLOW CARD", 2.2);
-      say(match, "Yellow card. One more and he walks.", 3.6);
-      recordEvent(match, "Yellow card " + (offender.team === 0 ? "Harbor" : "Ember"));
-    }
-    if (audio) audio.card();
+    setupRestart(match, "freekick", victim.team, clamp(victim.x, 1, PITCH.length - 1), clamp(victim.y, 1, PITCH.width - 1), audio);
+    say(match, "Free kick. The wall shuffles back 9.15 metres.", 3.2);
   }
 }
 
@@ -324,55 +306,38 @@ export function resolveAdvantage(match, audio) {
   if (!match.advantage) return;
   match.advantage.timer -= 1 / 60;
   const adv = match.advantage;
-  const owner = match.ball.owner === null ? null : match.players.find((p) => p.id === match.ball.owner);
-  if (owner && owner.team === adv.team) {
-    if (adv.timer <= 0) {
-      say(match, "Advantage over. Good refereeing.", 2.8);
-      match.advantage = null;
+  const ownerStill = match.ball.owner !== null && playerById(match, match.ball.owner) && playerById(match, match.ball.owner).team === adv.team;
+  if (adv.timer <= 0) {
+    match.advantage = null;
+    if (!ownerStill) {
+      const offender = playerById(match, adv.offenderId);
+      const victim = { team: adv.team, x: adv.x, y: adv.y, id: -1 };
+      if (offender) applyFoul(match, offender, victim, adv.fromBehind, audio);
+    } else {
+      say(match, "Advantage over — well played by the referee.", 2.4);
     }
-    return;
   }
-  const offender = match.players.find((p) => p.id === adv.offenderId);
-  match.advantage = null;
-  if (offender) {
-    applyCard(match, offender, adv.fromBehind, false, audio);
-    setupRestart(match, "freekick", adv.team, adv.x, adv.y, audio);
-    say(match, "No advantage gained. Back for the free kick.", 3.6);
-  }
-}
-
-export function isInPenaltyBox(match, defendingTeam, x, y) {
-  const gx = goalX(match, defendingTeam, true);
-  const inLength = gx === 0 ? x <= PITCH.boxLength : x >= PITCH.length - PITCH.boxLength;
-  const inWidth = Math.abs(y - PITCH.width / 2) <= PITCH.boxWidth / 2;
-  return inLength && inWidth;
 }
 
 export function armOffsideWatch(match, passer, targetX) {
   const dir = match.attackDir[passer.team];
   const defenders = teamPlayers(match, 1 - passer.team);
-  const lineX = defenders
-    .map((p) => p.x)
-    .sort((a, b) => (dir > 0 ? b - a : a - b))[1];
-  const beyondBall = dir > 0 ? targetX > match.ball.x : targetX < match.ball.x;
-  const beyondLine = dir > 0 ? targetX > lineX + 0.3 : targetX < lineX - 0.3;
-  const inOppHalf = dir > 0 ? targetX > PITCH.length / 2 : targetX < PITCH.length / 2;
-  match.ball.offsideWatch = beyondBall && beyondLine && inOppHalf ? { team: passer.team, x: targetX } : null;
+  const sorted = defenders.map((p) => p.x * dir).sort((a, b) => b - a);
+  const line = sorted.length > 1 ? sorted[1] : sorted[0] || 0;
+  match.ball.offsideWatch = { team: passer.team, line, passX: passer.x * dir, targetX: targetX * dir };
 }
 
 export function checkOffsideOnCollect(match, collector, audio) {
   const watch = match.ball.offsideWatch;
-  if (!watch) return false;
+  if (!watch || collector.team !== watch.team) return false;
   match.ball.offsideWatch = null;
-  if (collector.team !== watch.team || collector.role === "GK") return false;
   const dir = match.attackDir[collector.team];
-  const defenders = teamPlayers(match, 1 - collector.team);
-  const lineX = defenders.map((p) => p.x).sort((a, b) => (dir > 0 ? b - a : a - b))[1];
-  const offside = dir > 0 ? collector.x > lineX + 0.3 && collector.x > PITCH.length / 2 : collector.x < lineX - 0.3 && collector.x < PITCH.length / 2;
-  if (!offside) return false;
-  banner(match, "OFFSIDE", 2.2);
-  say(match, "Flag up for offside. The run was a touch early.", 3.8);
-  setupRestart(match, "freekick", 1 - collector.team, collector.x, collector.y, audio);
+  const beyond = collector.x * dir > watch.line + 0.2 && collector.x * dir > watch.passX && (dir > 0 ? collector.x > PITCH.length / 2 : collector.x < PITCH.length / 2);
+  if (!beyond) return false;
+  banner(match, "OFFSIDE", 2.4);
+  say(match, "Flag up! Offside judged at the moment of the pass.", 3.5);
+  recordEvent(match, "Offside against " + (collector.team === 0 ? "Harbor City" : "Ember Town"));
+  setupRestart(match, "freekick", 1 - collector.team, clamp(collector.x, 1, PITCH.length - 1), clamp(collector.y, 1, PITCH.width - 1), audio);
   return true;
 }
 
@@ -380,124 +345,146 @@ export function startShootout(match, audio) {
   match.phase = "shootout";
   match.shootout = {
     kicks: [[], []],
-    turn: 0,
     round: 0,
-    timer: 1.4,
-    currentTaker: null,
-    result: "",
+    turn: 0,
+    state: "aim",
+    timer: 1.2,
     done: false,
+    current: null,
   };
-  banner(match, "PENALTY SHOOTOUT", 3.4);
-  say(match, "Level after extra time. Penalties decide it: best of five, then sudden death.", 6);
+  banner(match, "PENALTY SHOOTOUT", 3.2);
+  say(match, "Best of five from the spot. Sudden death if level. Nerves of steel required.", 5);
   if (audio) audio.whistle(2);
-  placeShootoutBall(match);
+  setupShootoutKick(match);
 }
 
-function placeShootoutBall(match) {
+function setupShootoutKick(match) {
   const so = match.shootout;
   const team = so.turn;
-  const spotX = PITCH.length - PITCH.spotDistance;
-  const takers = teamPlayers(match, team).filter((p) => p.role !== "GK");
-  const taker = takers[so.kicks[team].length % takers.length];
-  so.currentTaker = taker ? taker.id : null;
+  const gx = PITCH.length;
+  const spotX = gx - PITCH.spotDistance;
+  const taker = teamPlayers(match, team).filter((p) => p.role !== "GK")[so.round % 10] || teamPlayers(match, team)[9];
+  const keeper = keeperOf(match, 1 - team);
+  for (const p of match.players) {
+    if (p.id === taker.id) {
+      p.x = spotX - 2.2;
+      p.y = PITCH.width / 2;
+      p.face = 0;
+    } else if (keeper && p.id === keeper.id) {
+      p.x = gx - 0.7;
+      p.y = PITCH.width / 2;
+      p.face = Math.PI;
+      p.dive = 0;
+    } else {
+      p.x = PITCH.length / 2 + (p.index % 5) * 1.4;
+      p.y = 8 + p.index * 2.2;
+    }
+  }
   match.ball.x = spotX;
   match.ball.y = PITCH.width / 2;
   match.ball.vx = 0;
   match.ball.vy = 0;
   match.ball.z = 0;
-  match.ball.owner = null;
-  match.ball.shotBy = null;
-  if (taker) {
-    taker.x = spotX - 2.2;
-    taker.y = PITCH.width / 2;
-    taker.face = 0;
-  }
-  const keeper = keeperOf(match, 1 - team);
-  if (keeper) {
-    keeper.x = PITCH.length - 0.4;
-    keeper.y = PITCH.width / 2;
-    keeper.face = Math.PI;
-  }
-  for (const p of match.players) {
-    if (taker && p.id === taker.id) continue;
-    if (keeper && p.id === keeper.id) continue;
-    if (p.onPitch) {
-      p.x = PITCH.length / 2 + (p.team === 0 ? -4 : 4);
-      p.y = 8 + (p.index % 10) * 5.4;
-    }
-  }
-  so.timer = 1.5;
+  match.ball.owner = taker.id;
+  so.current = { takerId: taker.id, keeperId: keeper ? keeper.id : null, team };
+  so.state = "aim";
+  so.timer = team === match.humanTeam && !match.attract ? 6 : 1.1;
 }
 
 export function stepShootout(match, dt, audio, onFullTime) {
   const so = match.shootout;
   if (!so || so.done) return;
   so.timer -= dt;
-  if (so.timer > 0) return;
-  const team = so.turn;
-  const taker = match.players.find((p) => p.id === so.currentTaker);
-  const keeper = keeperOf(match, 1 - team);
-  const aimSide = match.rng.sign();
-  const aimY = PITCH.width / 2 + aimSide * match.rng.range(1.4, 3.4);
-  const keeperGuess = match.rng.sign();
-  const keeperDive = keeperGuess === aimSide ? match.rng.range(1.8, 3.4) : match.rng.range(-1, 1);
-  if (keeper) keeper.y = PITCH.width / 2 + keeperDive * aimSide * (keeperGuess === aimSide ? 1 : -0.4);
-  const onTarget = Math.abs(aimY - PITCH.width / 2) <= PITCH.goalWidth / 2;
-  const saved = onTarget && keeperGuess === aimSide && Math.abs(keeperDive - Math.abs(aimY - PITCH.width / 2)) < 1.1;
-  const scored = onTarget && !saved;
-  so.kicks[team].push(scored ? 1 : 0);
-  so.result = scored ? "SCORED" : saved ? "SAVED" : "MISSED";
-  match.ball.x = PITCH.length + 0.6;
-  match.ball.y = aimY;
-  match.ball.z = 0.8;
-  if (audio) {
-    audio.kick(1);
-    if (scored) audio.goal();
-    else audio.groan();
-  }
-  say(match, (team === 0 ? "Harbor" : "Ember") + " penalty " + so.result.toLowerCase() + ". Shootout " + so.kicks[0].reduce((a, b) => a + b, 0) + "-" + so.kicks[1].reduce((a, b) => a + b, 0) + ".", 4);
-  if (shootoutDecided(so)) {
-    so.done = true;
-    match.winner = so.kicks[0].reduce((a, b) => a + b, 0) > so.kicks[1].reduce((a, b) => a + b, 0) ? 0 : 1;
-    match.endReason = "Won on penalties.";
-    setTimeout(() => {}, 0);
-    finishMatch(match, audio, onFullTime);
+  const current = so.current;
+  if (so.state === "aim") {
+    if (so.timer <= 0) {
+      const taker = playerById(match, current.takerId);
+      const keeper = playerById(match, current.keeperId);
+      const rng = match.rng;
+      const side = rng && rng.chance(0.5) ? 1 : -1;
+      const aimY = PITCH.width / 2 + side * (2.2 + (rng ? rng.range(0, 1.1) : 0.5));
+      kickShot(match, taker, PITCH.length, aimY, 0.9, side * 0.12);
+      if (keeper) {
+        const guessRight = rng ? rng.chance(0.45) : false;
+        keeper.diveDirY = guessRight ? side : -side;
+        keeper.diveTimer = 0.42;
+        keeper.vy = keeper.diveDirY * 8.5;
+      }
+      if (audio) audio.kick(1);
+      so.state = "flight";
+      so.timer = 1.3;
+    }
     return;
   }
-  so.turn = 1 - so.turn;
-  if (so.turn === 0) so.round += 1;
-  placeShootoutBall(match);
-}
-
-function shootoutDecided(so) {
-  const a = so.kicks[0];
-  const b = so.kicks[1];
-  const aGoals = a.reduce((x, y) => x + y, 0);
-  const bGoals = b.reduce((x, y) => x + y, 0);
-  if (a.length >= 5 && b.length >= 5) return a.length === b.length && aGoals !== bGoals;
-  const aLeft = 5 - a.length;
-  const bLeft = 5 - b.length;
-  if (aGoals > bGoals + bLeft) return true;
-  if (bGoals > aGoals + aLeft) return true;
-  return false;
+  if (so.state === "flight") {
+    const keeper = playerById(match, current.keeperId);
+    if (keeper) {
+      keeper.x += keeper.vx * dt;
+      keeper.y += keeper.vy * dt;
+      keeper.vy *= 0.9;
+      keeper.dive = clamp(keeper.dive + dt * 5.5, 0, 1);
+    }
+    match.ball.x += match.ball.vx * dt;
+    match.ball.y += match.ball.vy * dt;
+    match.ball.z = Math.max(0, match.ball.z + match.ball.vz * dt);
+    match.ball.vz -= 14 * dt;
+    let scored = null;
+    if (match.ball.x > PITCH.length && Math.abs(match.ball.y - PITCH.width / 2) < PITCH.goalWidth / 2 && match.ball.z < 2.44) scored = true;
+    if (keeper && dist(match.ball.x, match.ball.y, keeper.x, keeper.y + keeper.diveDirY * keeper.dive * 1.4) < 2.1 && match.ball.x > PITCH.length - 4) scored = false;
+    if (scored === null && so.timer <= 0) scored = false;
+    if (scored !== null) {
+      so.kicks[current.team].push(scored ? 1 : 0);
+      banner(match, scored ? "SCORED!" : "SAVED!", 1.8);
+      say(match, scored ? "Buried in the corner!" : "The keeper reads it — what a dive!", 3);
+      if (audio) scored ? audio.goal() : audio.save();
+      so.state = "pause";
+      so.timer = 1.2;
+    }
+    return;
+  }
+  if (so.state === "pause" && so.timer <= 0) {
+    const taken = [so.kicks[0].length, so.kicks[1].length];
+    const scoredCount = [so.kicks[0].reduce((a, b) => a + b, 0), so.kicks[1].reduce((a, b) => a + b, 0)];
+    const roundsDone = Math.min(taken[0], taken[1]);
+    let decided = false;
+    if (roundsDone >= 5 && taken[0] === taken[1] && scoredCount[0] !== scoredCount[1]) decided = true;
+    if (roundsDone < 5) {
+      const remaining0 = 5 - taken[0];
+      const remaining1 = 5 - taken[1];
+      if (scoredCount[0] > scoredCount[1] + remaining1 || scoredCount[1] > scoredCount[0] + remaining0) decided = true;
+    }
+    if (decided) {
+      so.done = true;
+      match.winner = scoredCount[0] > scoredCount[1] ? 0 : 1;
+      match.score = match.score.slice();
+      banner(match, (match.winner === 0 ? "HARBOR CITY" : "EMBER TOWN") + " WIN ON PENALTIES", 4);
+      recordEvent(match, "Shootout: " + scoredCount[0] + "-" + scoredCount[1]);
+      finishMatch(match, audio, onFullTime);
+      return;
+    }
+    so.turn = 1 - so.turn;
+    if (so.turn === 0) so.round += 1;
+    setupShootoutKick(match);
+  }
 }
 
 export function makeSubstitution(match, team, audio) {
   if (match.subsUsed[team] >= MATCH.subsAllowed) {
-    say(match, "All three substitutions are used.", 3);
+    say(match, "No substitutions left.", 2.4);
     return false;
   }
-  const tired = teamPlayers(match, team)
-    .filter((p) => p.role !== "GK")
-    .sort((a, b) => a.stamina - b.stamina)[0];
+  const candidates = teamPlayers(match, team).filter((p) => p.role !== "GK").sort((a, b) => a.stamina - b.stamina);
+  const tired = candidates[0];
   if (!tired) return false;
   tired.stamina = 1;
   tired.yellows = 0;
   tired.number = 12 + match.subsUsed[team];
   match.subsUsed[team] += 1;
-  banner(match, "SUBSTITUTION", 2.2);
-  say(match, "Fresh legs on for " + (team === 0 ? "Harbor City" : "Ember Town") + " (" + match.subsUsed[team] + " of 3 used).", 4);
-  recordEvent(match, "Substitution " + (team === 0 ? "Harbor" : "Ember"));
+  banner(match, "SUBSTITUTION — FRESH LEGS No. " + tired.number, 2.4);
+  say(match, "Fresh legs on for " + (team === 0 ? "Harbor City" : "Ember Town") + ". " + (MATCH.subsAllowed - match.subsUsed[team]) + " changes left.", 3.5);
+  recordEvent(match, "Substitution (" + (team === 0 ? "HAR" : "EMB") + ")");
   if (audio) audio.ui();
   return true;
 }
+
+export { giveBall, movePlayerToward };
