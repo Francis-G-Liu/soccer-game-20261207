@@ -1,7 +1,6 @@
 // ai.js — team shape, pressing, marking, through-ball runs and goalkeeper positioning.
 import { PITCH, clamp, dist } from "./config.js";
 import { attacksRight, formationPoint, playerById } from "./state.js";
-import { formationSlots, tacticOf, adaptivePress, aiTacticForScoreline } from "./tactics.js";
 
 export function goalXFor(state, team) {
   return attacksRight(state, team) ? PITCH.w : 0;
@@ -11,36 +10,25 @@ export function ownGoalX(state, team) {
   return attacksRight(state, team) ? 0 : PITCH.w;
 }
 
-// Team shape comes from the chosen formation, shifted by the tactic's line
-// height and width and pulled toward the ball so the block stays connected.
 function shapeTarget(state, p) {
-  const slot = formationSlots(state.formations[p.team])[p.slot];
-  const home = formationPoint(p.team, slot, state.half);
-  const tactic = tacticOf(state, p.team);
-  const dir = attacksRight(state, p.team) ? 1 : -1;
+  const slot = { x: pHomeX(state, p), y: pHomeY(state, p) };
   const ballShift = (state.ball.x - PITCH.w / 2) * 0.22;
   const ballShiftY = (state.ball.y - PITCH.h / 2) * 0.12;
-  const lineShift = tactic.lineHeight * PITCH.w * dir;
-  const widthY = PITCH.h / 2 + (home.y - PITCH.h / 2) * tactic.width;
-  return {
-    x: clamp(home.x + ballShift + lineShift, 24, PITCH.w - 24),
-    y: clamp(widthY + ballShiftY, 24, PITCH.h - 24),
-  };
+  return { x: clamp(slot.x + ballShift, 24, PITCH.w - 24), y: clamp(slot.y + ballShiftY, 24, PITCH.h - 24) };
 }
 
-export function shapeLineHeight(state, team) {
-  // Mean x of the team's outfield shape — used by tests to prove tactics bite.
-  const dir = attacksRight(state, team) ? 1 : -1;
-  const xs = state.players.filter((p) => p.team === team && p.role !== "GK").map((p) => shapeTarget(state, p).x * dir);
-  return xs.reduce((s, v) => s + v, 0) / xs.length;
+function pHomeX(state, p) {
+  const f = formationPoint(p.team, { x: homeNormX(p), y: homeNormY(p) }, state.half);
+  return f.x;
 }
-
-const WIDE_ROLES = ["LM", "RM", "LW", "RW"];
+function pHomeY(state, p) { return homeNormY(p) * PITCH.h; }
+function homeNormX(p) { return [0.045, 0.2, 0.16, 0.16, 0.2, 0.4, 0.36, 0.36, 0.4, 0.58, 0.58][p.slot]; }
+function homeNormY(p) { return [0.5, 0.16, 0.38, 0.62, 0.84, 0.14, 0.4, 0.6, 0.86, 0.4, 0.6][p.slot]; }
 
 export function updateAI(state, dt, controlledId) {
   const b = state.ball;
   const owner = b.owner !== null ? playerById(state, b.owner) : null;
-  state.tactics[1] = aiTacticForScoreline(state);
+  const diff = state.diff;
   for (const p of state.players) {
     if (!p.onPitch || p.sentOff) continue;
     if (p.id === controlledId && state.phase === "play") continue;
@@ -51,7 +39,7 @@ export function updateAI(state, dt, controlledId) {
     const oppHasBall = owner && owner.team !== p.team;
     const loose = !owner;
     let target = shapeTarget(state, p);
-    let urgency = 0.75 * tacticOf(state, p.team).tempo;
+    let urgency = 0.75;
 
     if (owner && p.id === owner.id && p.team === 1) {
       // AI ball carrier: drive at goal, veer from the nearest defender.
@@ -64,13 +52,13 @@ export function updateAI(state, dt, controlledId) {
       const pressers = pressingSet(state, p.team);
       if (pressers.includes(p.id)) {
         target = { x: owner.x, y: owner.y };
-        urgency = 1.05 * adaptivePress(state, p.team);
+        urgency = 1.05 * (p.team === 1 ? diff.press : 0.9);
       } else if (p.role === "CB" || p.role === "LB" || p.role === "RB") {
         const mark = markingTarget(state, p);
         if (mark) target = mark;
       }
     } else if (myTeamHasBall) {
-      if (p.role === "ST" || WIDE_ROLES.includes(p.role)) {
+      if (p.role === "ST" || p.role === "LM" || p.role === "RM") {
         // Through-ball runs: sprint into the channel, staying onside of the last line.
         const dir = attacksRight(state, p.team) ? 1 : -1;
         const line = offsideLineX(state, 1 - p.team);
@@ -105,10 +93,7 @@ function pressingSet(state, team) {
   const sorted = state.players
     .filter((p) => p.team === team && p.onPitch && !p.sentOff && p.role !== "GK")
     .sort((a, c) => dist(a.x, a.y, b.x, b.y) - dist(c.x, c.y, b.x, b.y));
-  const press = adaptivePress(state, team);
-  let count = press > 1.25 ? 3 : press > 0.72 ? 2 : 1;
-  // Counter-pressing: straight after losing the ball, one extra hunter joins.
-  if (state.counterPress.team === team && state.counterPress.t > 0) count += 1;
+  const count = team === 1 ? (state.diff.press > 1 ? 3 : 2) : 2;
   return sorted.slice(0, count).map((p) => p.id);
 }
 

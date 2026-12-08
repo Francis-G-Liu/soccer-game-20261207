@@ -4,16 +4,14 @@ html, body { margin: 0; min-height: 100%; background: #07131f; color: #eef6ff; f
 #scorebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: linear-gradient(90deg, #0b2a44, #0e4d64); border: 1px solid #2b7ea6; border-radius: 12px; padding: 8px 14px; }
 .brand { font-weight: 900; letter-spacing: .14em; color: #7df0d4; white-space: nowrap; }
 #scoreboard { display: flex; align-items: center; gap: 12px; font-size: clamp(14px, 2.2vw, 22px); font-weight: 800; white-space: nowrap; }
-#scoreboard .score { background: #fff; color: #08263c; border-radius: 8px; padding: 2px 12px; font-size: 1.25em; transition: background .2s; }
-#scoreboard .score.goal-flash { background: #ffd23f; box-shadow: 0 0 18px rgba(255, 210, 63, .85); }
+#scoreboard .score { background: #fff; color: #08263c; border-radius: 8px; padding: 2px 12px; font-size: 1.25em; }
 #scoreboard .clock { background: #ffd23f; color: #201600; border-radius: 8px; padding: 2px 9px; }
-#scoreboard .stoppage { color: #ffb3b3; font-size: .75em; min-width: 2ch; }
 #scoreboard .phase { font-size: .62em; color: #bfe9ff; letter-spacing: .08em; }
 .score-actions button, .menu-links button, #pauseOverlay button, #breakOverlay button { background: #123f5c; color: #eaf6ff; border: 1px solid #3a8db5; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 700; }
 .score-actions button:hover, .menu-links button:hover { background: #1a5a82; }
 #stage { position: relative; margin-top: 8px; border-radius: 14px; overflow: hidden; border: 1px solid #1e5b78; background: #0a5c2e; }
-#game { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; touch-action: none; cursor: crosshair; }
-#statsPanel { position: absolute; top: 10px; right: 10px; width: 216px; background: rgba(4, 24, 40, .88); border: 1px solid rgba(125, 240, 212, .45); border-radius: 12px; padding: 10px 12px; font-size: 13px; backdrop-filter: blur(3px); }
+#game { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; touch-action: none; }
+#statsPanel { position: absolute; top: 10px; right: 10px; width: 208px; background: rgba(4, 24, 40, .88); border: 1px solid rgba(125, 240, 212, .45); border-radius: 12px; padding: 10px 12px; font-size: 13px; backdrop-filter: blur(3px); }
 #statsPanel h2, #statsPanel h3 { margin: 2px 0 7px; font-size: 13px; letter-spacing: .1em; color: #7df0d4; text-transform: uppercase; }
 #statsPanel h3 { margin-top: 10px; }
 .stat { display: flex; justify-content: space-between; margin: 3px 0; }
@@ -23,28 +21,13 @@ html, body { margin: 0; min-height: 100%; background: #07131f; color: #eef6ff; f
 .momentum em { position: absolute; left: 50%; top: 0; width: 2px; height: 100%; background: #fff; }
 .energy i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff9f43, #2ee6a8); }
 .mom-labels { display: flex; justify-content: space-between; font-size: 11px; color: #bfe9ff; }
-#subInfo { margin: 5px 0 0; font-size: 11.5px; color: #c9f7e8; }
-.tl-row { display: flex; gap: 7px; font-size: 11.5px; margin: 2.5px 0; align-items: baseline; }
-.tl-row span { color: #ffd23f; font-weight: 900; min-width: 34px; }
-.tl-row b { font-weight: 600; color: #eaf6ff; }
-.tl-goal b { color: #6dffc4; }
-.tl-red b, .tl-yellow b { color: #ffe9a8; }
 #eventLog { min-height: 30px; color: #ffe9a8; font-size: 12px; margin: 6px 0 0; }
-#banner { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); font-size: clamp(30px, 6vw, 68px); font-weight: 1000; letter-spacing: .04em; color: #fff; text-shadow: 0 4px 0 #0b6b3a, 0 10px 28px rgba(0,0,0,.55); text-align: center; pointer-events: none; z-index: 6; }
-#prompt { position: absolute; left: 50%; bottom: 104px; transform: translateX(-50%); background: rgba(4,24,40,.92); border: 1px solid #ffd23f; color: #fff3bf; padding: 8px 16px; border-radius: 99px; font-weight: 800; z-index: 6; white-space: nowrap; }
-#chargeWrap { position: absolute; left: 50%; bottom: 216px; transform: translateX(-50%); width: 240px; height: 18px; background: rgba(0,0,0,.55); border: 1px solid #fff; border-radius: 99px; overflow: hidden; z-index: 6; }
+#banner { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); font-size: clamp(30px, 6vw, 68px); font-weight: 1000; letter-spacing: .04em; color: #fff; text-shadow: 0 4px 0 #0b6b3a, 0 10px 28px rgba(0,0,0,.55); text-align: center; pointer-events: none; z-index: 6; }
+#prompt { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); background: rgba(4,24,40,.92); border: 1px solid #ffd23f; color: #fff3bf; padding: 8px 16px; border-radius: 99px; font-weight: 800; z-index: 6; }
+#chargeWrap { position: absolute; left: 50%; bottom: 108px; transform: translateX(-50%); width: 240px; height: 18px; background: rgba(0,0,0,.55); border: 1px solid #fff; border-radius: 99px; overflow: hidden; z-index: 6; }
 #chargeWrap span { position: absolute; inset: 0; text-align: center; font-size: 11px; font-weight: 900; line-height: 18px; color: #fff; text-shadow: 0 1px 2px #000; }
 #chargeBar { height: 100%; width: 0%; background: linear-gradient(90deg, #2ee6a8, #ffd23f, #ff5252); }
-#coach { position: absolute; left: 50%; bottom: 146px; transform: translateX(-50%); background: linear-gradient(90deg, rgba(7,38,62,.95), rgba(6,74,62,.95)); border: 1px solid #2ee6a8; color: #eafff6; padding: 9px 16px; border-radius: 12px; font-weight: 700; font-size: 14px; z-index: 7; display: flex; gap: 12px; align-items: center; max-width: 86%; text-align: center; }
-#coachDots { color: #ffd23f; letter-spacing: 3px; white-space: nowrap; }
-#controlsHint { position: absolute; left: 10px; bottom: 46px; right: 238px; background: rgba(4,24,40,.82); border-radius: 10px; padding: 7px 10px; font-size: 12.5px; line-height: 1.7; }
-kbd { background: #eaf6ff; color: #08263c; border-radius: 5px; padding: 1px 6px; font-family: inherit; font-weight: 900; font-size: 11.5px; box-shadow: 0 2px 0 #7fa8bf; }
-#ticker { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: rgba(3,14,24,.94); border-top: 2px solid #ffd23f; display: flex; align-items: center; gap: 12px; padding: 0 14px; z-index: 8; font-size: 14px; }
-.ticker-tag { background: #d92b3a; color: #fff; font-weight: 1000; letter-spacing: .1em; padding: 3px 9px; border-radius: 6px; font-size: 12px; }
-#tickerText { font-weight: 700; color: #fff3bf; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.crowd-wrap { display: flex; align-items: center; gap: 9px; color: #bfe9ff; font-size: 12px; white-space: nowrap; }
-.crowd-bar { display: inline-block; width: 84px; height: 8px; background: #17384d; border-radius: 99px; overflow: hidden; }
-.crowd-bar i { display: block; height: 100%; width: 30%; background: linear-gradient(90deg, #2ee6a8, #ffd23f); transition: width .4s; }
+#controlsHint { position: absolute; left: 10px; bottom: 10px; right: 228px; background: rgba(4,24,40,.82); border-radius: 10px; padding: 7px 10px; font-size: 12.5px; line-height: 1.45; }
 #touchControls { display: none; }
 .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(3, 14, 24, .58); z-index: 10; padding: 14px; }
 .hidden { display: none !important; }
@@ -60,19 +43,10 @@ kbd { background: #eaf6ff; color: #08263c; border-radius: 5px; padding: 1px 6px;
 .big-play { margin-top: 16px; width: 100%; padding: 15px; font-size: 22px; font-weight: 1000; letter-spacing: .06em; color: #06281c; background: linear-gradient(180deg, #6dffc4, #22c98a); border: 0; border-radius: 14px; cursor: pointer; box-shadow: 0 6px 0 #0f7a4e; }
 .big-play:hover { filter: brightness(1.07); }
 .big-play.small { width: auto; min-width: 220px; font-size: 17px; padding: 11px 22px; }
-.one-key { color: #c9f7e8; font-size: 13px; margin: 10px 0 0; }
 .menu-links { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
 .menu-foot { color: #c9f7e8; font-size: 13px; margin-bottom: 0; }
 .help-list { text-align: left; line-height: 1.65; font-size: 15px; }
 .break-stats { display: grid; grid-template-columns: 1fr auto 1fr; gap: 4px 12px; margin: 12px auto; max-width: 380px; font-size: 15px; }
-.motm { color: #ffe9a8; font-size: 15px; }
-.trophy-panel { border-color: #ffd23f; background: linear-gradient(160deg, rgba(44,32,2,.97), rgba(7,38,62,.97)); }
-.trophy-svg { width: 128px; height: 128px; margin: 8px auto 2px; display: block; filter: drop-shadow(0 8px 18px rgba(242,183,5,.4)); }
-#trophyTeam { color: #ffd23f; font-size: 38px; }
-#trophyScore { font-size: 18px; font-weight: 800; }
-#trophyRatings { max-width: 360px; margin: 12px auto; }
-.rating-row { display: flex; justify-content: space-between; background: rgba(255,255,255,.07); border: 1px solid rgba(255,210,63,.35); border-radius: 9px; padding: 6px 12px; margin: 5px 0; font-size: 14px; }
-.rating-row b { color: #ffd23f; }
 #bracket { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; text-align: left; margin: 14px 0; }
 .bracket-col h3 { color: #7df0d4; letter-spacing: .1em; font-size: 13px; }
 .tie { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.2); border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
@@ -83,14 +57,11 @@ kbd { background: #eaf6ff; color: #08263c; border-radius: 5px; padding: 1px 6px;
 @media (max-width: 760px) {
   #statsPanel { display: none; }
   #controlsHint { right: 10px; font-size: 11px; }
-  #coach { bottom: 150px; font-size: 12px; }
-  #prompt { bottom: 150px; }
-  #touchControls { display: flex; position: absolute; left: 0; right: 0; bottom: 86px; justify-content: space-between; padding: 0 14px; pointer-events: none; z-index: 5; }
+  #touchControls { display: flex; position: absolute; left: 0; right: 0; bottom: 52px; justify-content: space-between; padding: 0 14px; pointer-events: none; z-index: 5; }
   #joystick { width: 96px; height: 96px; border-radius: 50%; background: rgba(255,255,255,.14); border: 2px solid rgba(255,255,255,.5); position: relative; pointer-events: auto; }
   #stick { position: absolute; left: 32px; top: 32px; width: 32px; height: 32px; border-radius: 50%; background: #fff; }
   .touch-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; pointer-events: auto; }
   .touch-btns button { width: 70px; height: 52px; border-radius: 12px; border: 2px solid rgba(255,255,255,.6); background: rgba(4,24,40,.75); color: #fff; font-weight: 900; }
   .menu-grid { grid-template-columns: 1fr; }
   #scoreboard .phase { display: none; }
-  .crowd-wrap { display: none; }
 }

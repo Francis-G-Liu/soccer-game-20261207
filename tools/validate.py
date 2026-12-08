@@ -79,9 +79,9 @@ def main():
         print("FINAL STATE:", final)
         report["match"] = final
 
-        # 3) Screenshots: wide live cover, title menu, goal moment, trophy result
+        # 3) Screenshots: kickoff cover, attacking play, goal moment, cup bracket
         os.makedirs(SHOTS, exist_ok=True)
-        scenes = [("cover", "1-cover.jpg"), ("title", "2-title.jpg"), ("goal", "3-goal.jpg"), ("trophy", "4-trophy.jpg")]
+        scenes = [("kickoff", "1-cover.jpg"), ("play", "2-play.jpg"), ("goal", "3-goal.jpg"), ("cup", "4-cup.jpg")]
         for scene, name in scenes:
             page.goto(f"{base}/index.html?shot={scene}&seed=20261208")
             page.wait_for_timeout(1100)
@@ -96,13 +96,10 @@ def main():
         page.wait_for_timeout(700)
         menu_text = page.inner_text("#menu")
         assert "PLAY MATCH" in menu_text and "Aurora League" in menu_text, "title menu incomplete"
-        page.screenshot(path="/tmp/soccer-v6-menu.jpg", type="jpeg", quality=82)
+        page.screenshot(path="/tmp/soccer-v5-menu.jpg", type="jpeg", quality=82)
         page.goto(f"{base}/index.html?shot=shootout&seed=20261208")
         page.wait_for_timeout(900)
-        page.screenshot(path="/tmp/soccer-v6-shootout.jpg", type="jpeg", quality=82)
-        page.goto(f"{base}/index.html?shot=play&seed=20261208")
-        page.wait_for_timeout(900)
-        page.screenshot(path="/tmp/soccer-v6-play.jpg", type="jpeg", quality=82)
+        page.screenshot(path="/tmp/soccer-v5-shootout.jpg", type="jpeg", quality=82)
         print("MENU + SHOOTOUT SCENES OK")
 
         browser.close()

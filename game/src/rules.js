@@ -1,7 +1,6 @@
-// rules.js — offside, fouls, cards, set pieces (with free-kick walls) and substitutions.
-import { PITCH, clamp, dist } from "./config.js";
-import { attacksRight, playerById, nearestPlayer, pushEvent, showBanner, snapshotPlayers, pushTimeline, adjustRating } from "./state.js";
-import { pushCommentary, exciteCrowd } from "./commentary.js";
+// rules.js — offside, fouls, cards, set pieces and substitutions.
+import { PITCH, clamp } from "./config.js";
+import { attacksRight, playerById, nearestPlayer, pushEvent, showBanner, snapshotPlayers } from "./state.js";
 
 export function secondLastDefenderX(state, defendingTeam) {
   const right = attacksRight(state, 1 - defendingTeam); // direction attackers run
@@ -21,40 +20,13 @@ export function isOffsidePosition(state, receiver) {
   return right ? receiver.x > line + 4 : receiver.x < line - 4;
 }
 
-// A defensive wall for free kicks within shooting range: three defenders
-// line up between the ball and the goal, shoulder to shoulder.
-export function buildWall(state, defendingTeam, bx, by) {
-  const gx = defendingTeamOfGoal(state, "left") === defendingTeam ? 0 : PITCH.w;
-  const distGoal = Math.abs(gx - bx);
-  state.wall = [];
-  if (distGoal > 320) return state.wall;
-  const defenders = state.players
-    .filter((p) => p.team === defendingTeam && p.onPitch && !p.sentOff && p.role !== "GK")
-    .sort((a, b) => dist(a.x, a.y, bx, by) - dist(b.x, b.y, bx, by))
-    .slice(0, 3);
-  const ang = Math.atan2(PITCH.h / 2 - by, gx - bx);
-  const wx = bx + Math.cos(ang) * 52;
-  const wy = by + Math.sin(ang) * 52;
-  const px = -Math.sin(ang), py = Math.cos(ang);
-  defenders.forEach((p, i) => {
-    p.x = clamp(wx + px * (i - 1) * 17, 12, PITCH.w - 12);
-    p.y = clamp(wy + py * (i - 1) * 17, 12, PITCH.h - 12);
-    p.vx = 0; p.vy = 0;
-    p.face = Math.atan2(by - p.y, bx - p.x);
-    state.wall.push(p.id);
-  });
-  if (state.wall.length === 3) state.testFlags.wall = true;
-  return state.wall;
-}
-
 export function setupSetPiece(state, kind, team, x, y, note) {
   state.phase = "setpiece";
   state.phaseT = 0;
-  state.setpiece = { kind, team, x: clamp(x, 8, PITCH.w - 8), y: clamp(y, 8, PITCH.h - 8), timer: 0, routine: "far" };
+  state.setpiece = { kind, team, x: clamp(x, 8, PITCH.w - 8), y: clamp(y, 8, PITCH.h - 8), timer: 0 };
   state.ball.x = state.setpiece.x; state.ball.y = state.setpiece.y;
   state.ball.vx = 0; state.ball.vy = 0; state.ball.z = 0; state.ball.vz = 0;
   state.ball.owner = null; state.ball.passTarget = null; state.ball.shotBy = null;
-  state.wall = [];
   const taker = kind === "goalkick"
     ? state.players.find((p) => p.team === team && p.role === "GK")
     : nearestPlayer(state, team, x, y, true);
@@ -63,7 +35,6 @@ export function setupSetPiece(state, kind, team, x, y, note) {
     taker.y = state.setpiece.y;
     if (team === 0) state.controlled = taker.id;
   }
-  if (kind === "freekick") buildWall(state, 1 - team, state.setpiece.x, state.setpiece.y);
   pushEvent(state, note);
   showBanner(state, note.split("—")[0].trim().toUpperCase(), 1.2);
 }
@@ -78,14 +49,15 @@ export function decideOutOfBounds(state) {
     return true;
   }
   if (b.x < 0 || b.x > PITCH.w) {
+    const defendingTeam = b.x < 0 ? (attacksRight(state, 0) ? 1 : 0) : (attacksRight(state, 0) ? 0 : 1);
+    // Which team defends the goal the ball crossed behind?
     const goalTeam = defendingTeamOfGoal(state, b.x < 0 ? "left" : "right");
     if (last === goalTeam) {
       const team = 1 - goalTeam;
       state.stats.corners[team] += 1;
       const cy = b.y < PITCH.h / 2 ? 8 : PITCH.h - 8;
       const cx = b.x < 0 ? 8 : PITCH.w - 8;
-      setupSetPiece(state, "corner", team, cx, cy, `Corner — ${state.teams[team].name}. Aim with W/S: near or far post, then J.`);
-      pushCommentary(state, "chance", state.teams[team].name);
+      setupSetPiece(state, "corner", team, cx, cy, `Corner — ${state.teams[team].name}. Press J to cross, L to shoot.`);
     } else {
       setupSetPiece(state, "goalkick", goalTeam, goalTeamGoalX(state, goalTeam), PITCH.h / 2,
         `Goal kick — ${state.teams[goalTeam].name}. Press J to restart.`);
@@ -122,26 +94,19 @@ export function issueCard(state, player, severe, sound) {
     player.onPitch = false;
     player.x = -80; player.y = -80;
     if (state.ball.owner === player.id) state.ball.owner = null;
-    adjustRating(state, player, -1.2);
     showBanner(state, "RED CARD!", 1.6);
     pushEvent(state, `Red card! ${state.teams[player.team].name} #${player.num} is sent off.`);
-    pushTimeline(state, "red", `RED ${state.teams[player.team].short} #${player.num}`);
-    pushCommentary(state, "card");
     state.testFlags.redCard = true;
     return "red";
   }
-  adjustRating(state, player, -0.5);
   showBanner(state, "YELLOW CARD", 1.3);
   pushEvent(state, `Yellow card for ${state.teams[player.team].name} #${player.num}.`);
-  pushTimeline(state, "yellow", `YEL ${state.teams[player.team].short} #${player.num}`);
-  pushCommentary(state, "card");
   state.testFlags.yellowCard = true;
   return "yellow";
 }
 
 export function awardFoul(state, offender, victim, sound) {
   state.stats.fouls[offender.team] += 1;
-  adjustRating(state, offender, -0.2);
   if (sound) sound.whistle(1);
   const severe = state.rng() < 0.18;
   const bookable = severe || state.rng() < 0.34;
@@ -153,23 +118,16 @@ export function awardFoul(state, offender, victim, sound) {
     const spotX = defendingTeamOfGoal(state, "left") === offender.team ? 110 : PITCH.w - 110;
     setupSetPiece(state, "penalty", team, spotX, PITCH.h / 2,
       `Penalty — ${state.teams[team].name}! Hold L, aim, release to shoot.`);
-    pushTimeline(state, "penalty", `PEN ${state.teams[team].short}`);
-    pushCommentary(state, "penalty");
-    exciteCrowd(state, 0.35);
     state.testFlags.penalty = true;
   } else {
     setupSetPiece(state, "freekick", victim.team, victim.x, victim.y,
-      `Free kick — ${state.teams[victim.team].name}. J to pass, hold L to shoot over the wall.`);
-    pushCommentary(state, "foul");
+      `Free kick — ${state.teams[victim.team].name}. J to pass, hold L to shoot.`);
   }
 }
 
 export function callOffside(state, receiver, sound) {
   if (sound) sound.whistle(1);
   state.testFlags.offside = true;
-  state.offsideLineX = secondLastDefenderX(state, 1 - receiver.team);
-  state.offsideFlashT = 1.4;
-  pushCommentary(state, "offside");
   setupSetPiece(state, "freekick", 1 - receiver.team, receiver.x, receiver.y,
     `Offside — ${state.teams[receiver.team].name} #${receiver.num} was beyond the last line.`);
 }
@@ -186,8 +144,6 @@ export function makeSubstitution(state, team, sound) {
   state.subsUsed[team].push(off.num);
   if (sound) sound.whistle(1);
   pushEvent(state, `Substitution: fresh legs for ${state.teams[team].name} #${off.num}. ${state.subsLeft[team]} left.`);
-  pushTimeline(state, "sub", `SUB ${state.teams[team].short} #${off.num}`);
-  pushCommentary(state, "sub");
   showBanner(state, "SUBSTITUTION", 1.1);
   state.testFlags.substitution = true;
   snapshotPlayers(state);

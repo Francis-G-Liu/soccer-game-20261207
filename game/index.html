@@ -15,7 +15,6 @@
       <span id="score" class="score">0 – 0</span>
       <span id="awayName">Ember United</span>
       <span id="clock" class="clock">0'</span>
-      <span id="stoppageBadge" class="stoppage"></span>
       <span id="phaseLabel" class="phase">1ST HALF</span>
     </div>
     <div class="score-actions">
@@ -31,7 +30,6 @@
     <div id="banner" class="hidden" role="status"></div>
     <div id="prompt" class="hidden"></div>
     <div id="chargeWrap" class="hidden"><div id="chargeBar"></div><span>SHOT POWER</span></div>
-    <div id="coach" class="hidden"><span id="coachText"></span><span id="coachDots"></span></div>
 
     <aside id="statsPanel" aria-label="Live match statistics">
       <h2>Match Stats</h2>
@@ -47,21 +45,13 @@
       <div class="mom-labels"><span id="momHome">AUR</span><span id="momAway">EMB</span></div>
       <h3>Team Energy</h3>
       <div class="energy"><i id="energyBar"></i></div>
-      <p id="subInfo">Subs left: 3 · T</p>
-      <h3>Timeline</h3>
-      <div id="timeline"></div>
+      <p id="subInfo">Substitutions left: 3 · press T</p>
       <p id="eventLog" aria-live="polite"></p>
     </aside>
 
     <div id="controlsHint">
-      <kbd>WASD</kbd> Move · <kbd>Shift</kbd> Sprint · <kbd>J</kbd> Pass (aimed) · <kbd>K</kbd> Through ·
-      <kbd>L</kbd>/Mouse Shoot · <kbd>Space</kbd> Tackle · <kbd>1–3</kbd> Tactic · <kbd>F</kbd> Formation · <kbd>T</kbd> Sub · <kbd>P</kbd> Pause
-    </div>
-
-    <div id="ticker" aria-label="Live commentary">
-      <span class="ticker-tag">LIVE</span>
-      <span id="tickerText">Welcome to Aurora League!</span>
-      <span class="crowd-wrap"><span id="crowdLabel">A lively atmosphere</span><span class="crowd-bar"><i id="crowdMeter"></i></span></span>
+      <b>Move</b> WASD / Arrows &nbsp; <b>Sprint</b> Shift &nbsp; <b>Pass</b> J &nbsp; <b>Through</b> K &nbsp;
+      <b>Shoot</b> hold L, release &nbsp; <b>Tackle / Switch</b> Space &nbsp; <b>Sub</b> T &nbsp; <b>Pause</b> P
     </div>
 
     <div id="touchControls" aria-label="Touch controls">
@@ -78,14 +68,14 @@
       <div class="panel menu-panel">
         <p class="kicker">CHAMPIONSHIP SOCCER · FULL MATCH · CUP MODE</p>
         <h1>Aurora League</h1>
-        <p class="howto">Score more goals than your rival: move with <b>WASD</b>, pass with <b>J</b>, sprint with <b>Shift</b>, aim with the <b>mouse</b> and hold <b>L</b> to charge a shot.</p>
+        <p class="howto">Score more goals than your rival: move with <b>WASD</b>, pass with <b>J</b>, sprint with <b>Shift</b>, and hold <b>L</b> to charge a shot — release to strike.</p>
         <div class="menu-grid">
           <label>Your team
             <select id="teamSelect">
-              <option value="0">Aurora FC — teal sash</option>
-              <option value="1">Harbor City — blue stripes</option>
-              <option value="2">Royal Oaks — gold halves</option>
-              <option value="3">Crimson Vale — red hoops</option>
+              <option value="0">Aurora FC — teal</option>
+              <option value="1">Harbor City — blue</option>
+              <option value="2">Royal Oaks — gold</option>
+              <option value="3">Crimson Vale — red</option>
             </select>
           </label>
           <label>Opponent
@@ -94,13 +84,6 @@
               <option value="5">Northfield Rovers</option>
               <option value="6">Solar Athletic</option>
               <option value="7">Ironbridge Town</option>
-            </select>
-          </label>
-          <label>Formation
-            <select id="formationSelect">
-              <option value="442">4-4-2 Classic</option>
-              <option value="433">4-3-3 Attack</option>
-              <option value="352">3-5-2 Control</option>
             </select>
           </label>
           <label>Difficulty
@@ -132,12 +115,11 @@
           </label>
         </div>
         <button id="playBtn" class="big-play" type="button">▶ PLAY MATCH</button>
-        <p class="one-key">or press <kbd>Enter</kbd> to kick off instantly</p>
         <div class="menu-links">
           <button id="cupBtn" type="button">View Cup Bracket</button>
           <button id="helpBtn" type="button">How to Play</button>
         </div>
-        <p class="menu-foot">Two halves · stoppage time · golden goal · penalties · fouls, cards &amp; offside · advantage · walls · headers · 3 substitutions</p>
+        <p class="menu-foot">Two halves · stoppage time · golden goal · penalties · fouls, cards &amp; offside · 3 substitutions</p>
       </div>
     </section>
 
@@ -146,10 +128,9 @@
         <h2>How to Play</h2>
         <ul class="help-list">
           <li><b>Move</b> WASD / arrow keys · <b>Sprint</b> hold Shift (drains stamina)</li>
-          <li><b>Pass</b> J — aimed by your movement direction · <b>Through ball</b> K — into space ahead</li>
-          <li><b>Shoot</b> hold L or the mouse button to charge, aim with mouse or W/S, bend with A/D, release</li>
-          <li><b>Header</b> release L as a cross arrives · <b>Tackle / switch</b> Space · <b>Sub</b> T</li>
-          <li><b>Tactics</b> 1 Defend · 2 Balanced · 3 Attack · <b>Formation</b> F cycles 4-4-2 / 4-3-3 / 3-5-2</li>
+          <li><b>Pass</b> J — plays to the best open teammate · <b>Through ball</b> K — into space ahead</li>
+          <li><b>Shoot</b> hold L to charge, aim with W/S, bend with A/D, release to shoot</li>
+          <li><b>Tackle / switch player</b> Space · <b>Substitute</b> T · <b>Pause</b> P · <b>Restart</b> R</li>
           <li>Shape a move: pass and move, pull defenders out, then shoot. Chasing the ball drains stamina.</li>
           <li>Level after 90 minutes? Golden-goal extra time, then a penalty shootout.</li>
         </ul>
@@ -172,34 +153,8 @@
         <h2 id="breakTitle">Half Time</h2>
         <p id="breakScore">0 – 0</p>
         <div id="breakStats" class="break-stats"></div>
-        <p id="breakMotm" class="motm"></p>
         <button id="breakSubBtn" type="button">Make a Substitution (T)</button>
         <button id="breakContinue" class="big-play small" type="button">Continue</button>
-      </div>
-    </section>
-
-    <section id="trophyOverlay" class="overlay hidden">
-      <div class="panel trophy-panel">
-        <p class="kicker">AURORA CUP · CHAMPIONS</p>
-        <svg class="trophy-svg" viewBox="0 0 120 120" aria-label="Champions trophy">
-          <defs>
-            <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#ffe98a"/><stop offset="0.55" stop-color="#f2b705"/><stop offset="1" stop-color="#b97f02"/>
-            </linearGradient>
-          </defs>
-          <path d="M35 14 h50 v22 c0 16 -11 27 -25 27 c-14 0 -25 -11 -25 -27 z" fill="url(#gold)" stroke="#8a5d00" stroke-width="2"/>
-          <path d="M35 20 c-12 0 -16 7 -13 14 c2 6 8 9 14 9" fill="none" stroke="#b97f02" stroke-width="4"/>
-          <path d="M85 20 c12 0 16 7 13 14 c-2 6 -8 9 -14 9" fill="none" stroke="#b97f02" stroke-width="4"/>
-          <rect x="55" y="63" width="10" height="12" fill="url(#gold)" stroke="#8a5d00" stroke-width="2"/>
-          <rect x="42" y="75" width="36" height="7" rx="2" fill="#8a5d00"/>
-          <rect x="36" y="82" width="48" height="9" rx="2" fill="#5b3a00"/>
-          <path d="M60 24 l3.2 6.6 7.3 1 -5.3 5.1 1.3 7.2 -6.5 -3.4 -6.5 3.4 1.3 -7.2 -5.3 -5.1 7.3 -1 z" fill="#fff3bf"/>
-        </svg>
-        <h2 id="trophyTeam">Aurora FC</h2>
-        <p id="trophyScore">Final: 3 – 1</p>
-        <p id="trophyMotm" class="motm"></p>
-        <div id="trophyRatings"></div>
-        <button id="trophyContinue" class="big-play small" type="button">Lift the Cup — Back to Menu</button>
       </div>
     </section>
 

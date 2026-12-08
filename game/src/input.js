@@ -1,6 +1,4 @@
-// input.js — keyboard, mouse and touch controls, unified into one per-step
-// input frame. The mouse aims shots (move to aim, hold the button to charge,
-// release to strike) so the game is fully played with keyboard and mouse.
+// input.js — keyboard and touch controls, unified into one per-step input frame.
 export class Input {
   constructor() {
     this.keys = new Set();
@@ -9,8 +7,6 @@ export class Input {
     this.touchBtn = {};
     this.shootHeld = false;
     this.shootReleased = false;
-    this.mouseAim = null;
-    this.mouseSeenAt = 0;
     window.addEventListener("keydown", (e) => {
       const k = e.key.toLowerCase();
       if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
@@ -23,25 +19,7 @@ export class Input {
       this.keys.delete(k);
       if (k === "l" || k === "c") { this.shootHeld = false; this.shootReleased = true; }
     });
-    this.bindMouse();
     this.bindTouch();
-  }
-  bindMouse() {
-    const canvas = document.getElementById("game");
-    if (!canvas) return;
-    canvas.addEventListener("mousemove", (e) => {
-      const r = canvas.getBoundingClientRect();
-      const relY = (e.clientY - r.top) / r.height;
-      // Map the pointer's height to a shot aim across the goal mouth.
-      this.mouseAim = Math.max(-1, Math.min(1, (relY - 0.5) * 2.3));
-      this.mouseSeenAt = performance.now();
-    });
-    canvas.addEventListener("mousedown", (e) => {
-      if (e.button === 0) { this.shootHeld = true; this.pressed.add("mouse:shoot"); }
-    });
-    window.addEventListener("mouseup", (e) => {
-      if (e.button === 0 && this.shootHeld) { this.shootHeld = false; this.shootReleased = true; }
-    });
   }
   bindTouch() {
     const joy = document.getElementById("joystick");
@@ -82,7 +60,6 @@ export class Input {
   get sprint() { return this.keys.has("shift"); }
   wasPressed(...names) { return names.some((n) => this.pressed.has(n) || this.pressed.has("touch:" + n)); }
   frame() {
-    const freshMouse = this.mouseAim !== null && performance.now() - this.mouseSeenAt < 5000;
     const f = {
       axis: this.axis(),
       sprint: this.sprint,
@@ -95,10 +72,6 @@ export class Input {
       pause: this.wasPressed("p", "escape"),
       restart: this.wasPressed("r"),
       skip: this.wasPressed("enter", " "),
-      start: this.wasPressed("enter", " "),
-      tactic: this.wasPressed("1") ? "defend" : this.wasPressed("2") ? "balanced" : this.wasPressed("3") ? "attack" : null,
-      formationCycle: this.wasPressed("f"),
-      mouseAim: freshMouse ? this.mouseAim : null,
     };
     this.pressed.clear();
     this.shootReleased = false;
