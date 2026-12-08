@@ -1,193 +1,165 @@
-// Team AI: formation shape, pressing, marking, through balls, goalkeeper positioning and decisions.
-import { PITCH, DIFFICULTY } from "./config.js";
-import { onPitchPlayers, homeSpot, goalX, ownGoalX } from "./state.js";
-import { movePlayerToward, dist, predictBall, ballSpeed } from "./physics.js";
-import { doPass, doShoot, tryTackle, nearestPlayer, openness } from "./rules.js";
+// ai.js — team shape, pressing, marking, through-ball runs and goalkeeper positioning.
+import { PITCH, clamp, dist } from "./config.js";
+import { attacksRight, formationPoint, playerById } from "./state.js";
 
-// How hard a side chases the game: trailing late pushes the whole block up
-// and adds a presser; leading late drops it deeper to protect the box.
-export function teamUrgency(match, team) {
-  const diff = match.score[team] - match.score[1 - team];
-  const frac = Math.min(1, match.clock / Math.max(1, match.periodLength));
-  const late = match.half === 2 || match.golden ? frac : frac * 0.35;
-  let u = 0;
-  if (diff < 0) u = Math.min(1, 0.3 + late * 0.8 + (-diff - 1) * 0.2);
-  else if (diff > 0) u = -Math.min(1, late * 0.85);
-  return u;
+export function goalXFor(state, team) {
+  return attacksRight(state, team) ? PITCH.w : 0;
 }
 
-function shapeSpot(match, p) {
-  // Home spot pulled toward the ball so the whole team shifts as one block.
-  const home = homeSpot(match, p);
-  const bx = match.ball.x, by = match.ball.y;
-  const pull = p.role === "GK" ? 0 : 0.3;
-  const teamHas = match.ball.owner && match.ball.owner.team === p.team;
-  const urgency = p.team === match.humanTeam ? 0 : teamUrgency(match, p.team);
-  const push = (teamHas ? match.attackDir[p.team] * 9 : -match.attackDir[p.team] * 2)
-    + match.attackDir[p.team] * urgency * 9;
-  return {
-    x: home.x + (bx - PITCH.width / 2) * pull + push,
-    y: home.y + (by - PITCH.height / 2) * pull * 0.8,
-  };
+export function ownGoalX(state, team) {
+  return attacksRight(state, team) ? 0 : PITCH.w;
 }
 
-function markTarget(match, p) {
-  // Goal-side of the nearest opponent in my zone.
-  const gx = ownGoalX(match, p.team);
-  let best = null, bd = 1e9;
-  for (const o of onPitchPlayers(match, 1 - p.team)) {
-    if (o.role === "GK") continue;
-    const d = dist(p.x, p.y, o.x, o.y);
+function shapeTarget(state, p) {
+  const slot = { x: pHomeX(state, p), y: pHomeY(state, p) };
+  const ballShift = (state.ball.x - PITCH.w / 2) * 0.22;
+  const ballShiftY = (state.ball.y - PITCH.h / 2) * 0.12;
+  return { x: clamp(slot.x + ballShift, 24, PITCH.w - 24), y: clamp(slot.y + ballShiftY, 24, PITCH.h - 24) };
+}
+
+function pHomeX(state, p) {
+  const f = formationPoint(p.team, { x: homeNormX(p), y: homeNormY(p) }, state.half);
+  return f.x;
+}
+function pHomeY(state, p) { return homeNormY(p) * PITCH.h; }
+function homeNormX(p) { return [0.045, 0.2, 0.16, 0.16, 0.2, 0.4, 0.36, 0.36, 0.4, 0.58, 0.58][p.slot]; }
+function homeNormY(p) { return [0.5, 0.16, 0.38, 0.62, 0.84, 0.14, 0.4, 0.6, 0.86, 0.4, 0.6][p.slot]; }
+
+export function updateAI(state, dt, controlledId) {
+  const b = state.ball;
+  const owner = b.owner !== null ? playerById(state, b.owner) : null;
+  const diff = state.diff;
+  for (const p of state.players) {
+    if (!p.onPitch || p.sentOff) continue;
+    if (p.id === controlledId && state.phase === "play") continue;
+    if (owner && p.id === owner.id && p.team === 0) continue;
+    p.react -= dt;
+    if (p.role === "GK") { goalkeeperTarget(state, p, dt); continue; }
+    const myTeamHasBall = owner && owner.team === p.team;
+    const oppHasBall = owner && owner.team !== p.team;
+    const loose = !owner;
+    let target = shapeTarget(state, p);
+    let urgency = 0.75;
+
+    if (owner && p.id === owner.id && p.team === 1) {
+      // AI ball carrier: drive at goal, veer from the nearest defender.
+      const gx = goalXFor(state, 1);
+      target = { x: gx, y: PITCH.h / 2 + Math.sin(state.clockMin * 2 + p.id) * 90 };
+      urgency = 1.14;
+      const near = nearestOpponent(state, p);
+      if (near && dist(p.x, p.y, near.x, near.y) < 70) target.y += p.y < near.y ? -70 : 70;
+    } else if (oppHasBall) {
+      const pressers = pressingSet(state, p.team);
+      if (pressers.includes(p.id)) {
+        target = { x: owner.x, y: owner.y };
+        urgency = 1.05 * (p.team === 1 ? diff.press : 0.9);
+      } else if (p.role === "CB" || p.role === "LB" || p.role === "RB") {
+        const mark = markingTarget(state, p);
+        if (mark) target = mark;
+      }
+    } else if (myTeamHasBall) {
+      if (p.role === "ST" || p.role === "LM" || p.role === "RM") {
+        // Through-ball runs: sprint into the channel, staying onside of the last line.
+        const dir = attacksRight(state, p.team) ? 1 : -1;
+        const line = offsideLineX(state, 1 - p.team);
+        const runX = dir > 0 ? Math.min(owner.x + 210, line - 14) : Math.max(owner.x - 210, line + 14);
+        target = { x: clamp(runX, 30, PITCH.w - 30), y: clamp(p.y + (p.slot % 2 ? 60 : -60), 40, PITCH.h - 40) };
+        urgency = 1.05;
+      } else if (p.role === "CM") {
+        target = { x: clamp(owner.x - (attacksRight(state, p.team) ? 90 : -90), 30, PITCH.w - 30), y: clamp(owner.y + (p.slot === 6 ? -110 : 110), 40, PITCH.h - 40) };
+        urgency = 0.9;
+      }
+    } else if (loose) {
+      const chaser = looseBallChaser(state, p.team);
+      if (chaser === p.id) { target = { x: b.x, y: b.y }; urgency = 1.05; }
+      if (b.passTarget === p.id) { target = { x: b.x + b.vx * 0.25, y: b.y + b.vy * 0.25 }; urgency = 1.1; }
+    }
+    if (b.passTarget === p.id) { target = { x: b.x, y: b.y }; urgency = 1.1; }
+    moveToward(state, p, target, urgency, dt);
+  }
+}
+
+function offsideLineX(state, defendingTeam) {
+  const right = attacksRight(state, 1 - defendingTeam);
+  const xs = state.players
+    .filter((p) => p.team === defendingTeam && p.onPitch && !p.sentOff)
+    .map((p) => p.x)
+    .sort((a, b) => (right ? b - a : a - b));
+  return xs.length > 1 ? xs[1] : xs[0];
+}
+
+function pressingSet(state, team) {
+  const b = state.ball;
+  const sorted = state.players
+    .filter((p) => p.team === team && p.onPitch && !p.sentOff && p.role !== "GK")
+    .sort((a, c) => dist(a.x, a.y, b.x, b.y) - dist(c.x, c.y, b.x, b.y));
+  const count = team === 1 ? (state.diff.press > 1 ? 3 : 2) : 2;
+  return sorted.slice(0, count).map((p) => p.id);
+}
+
+function looseBallChaser(state, team) {
+  const b = state.ball;
+  let best = null, bd = Infinity;
+  for (const p of state.players) {
+    if (p.team !== team || !p.onPitch || p.sentOff || p.role === "GK") continue;
+    const d = dist(p.x, p.y, b.x, b.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best ? best.id : -1;
+}
+
+function markingTarget(state, defender) {
+  const gx = ownGoalX(state, defender.team);
+  let best = null, bd = Infinity;
+  for (const o of state.players) {
+    if (o.team === defender.team || !o.onPitch || o.sentOff || o.role === "GK") continue;
+    const d = dist(o.x, o.y, defender.x, defender.y);
     if (d < bd) { bd = d; best = o; }
   }
-  if (!best || bd > 26) return shapeSpot(match, p);
-  const ux = gx - best.x, uy = PITCH.height / 2 - best.y;
-  const len = Math.hypot(ux, uy) || 1;
-  return { x: best.x + (ux / len) * 2.2, y: best.y + (uy / len) * 2.2 };
+  if (!best || bd > 260) return null;
+  // Stay goal-side of the marked opponent.
+  return { x: best.x + (gx > best.x ? 26 : -26), y: best.y };
 }
 
-function goalkeeperSpot(match, gk) {
-  const gx = ownGoalX(match, gk.team);
-  const cy = PITCH.height / 2;
-  const b = match.ball;
-  // Stand on the bisector between the ball and the goal centre, stepping out as play nears.
-  const dx = b.x - gx, dy = b.y - cy;
-  const d = Math.hypot(dx, dy) || 1;
-  const out = Math.max(1.2, Math.min(7.5, 26 - d * 0.22));
-  return { x: gx + (dx / d) * out, y: cy + (dy / d) * out * 0.55 };
+function nearestOpponent(state, p) {
+  let best = null, bd = Infinity;
+  for (const o of state.players) {
+    if (o.team === p.team || !o.onPitch || o.sentOff) continue;
+    const d = dist(o.x, o.y, p.x, p.y);
+    if (d < bd) { bd = d; best = o; }
+  }
+  return best;
 }
 
-function carrierDecision(match, p, diff) {
-  const gx = goalX(match, p.team);
-  const cy = PITCH.height / 2;
-  const dGoal = dist(p.x, p.y, gx, cy);
-  const nearOpp = nearestPlayer(match, 1 - p.team, p.x, p.y, null);
-  const pressured = nearOpp && dist(p.x, p.y, nearOpp.x, nearOpp.y) < 3.2 && match.rng() < 0.65;
-  const angle = Math.abs(p.y - cy);
-  // Shoot when in range with a sight of goal.
-  const shootRange = 30 * diff.aiShoot + 8;
-  if (dGoal < shootRange && angle < 26 && match.rng() < 0.85 * diff.aiReact + 0.2) {
-    const power = Math.min(1, 0.45 + dGoal / 34 + (match.rng() - 0.5) * 0.2);
-    const curl = match.rng() < 0.4 ? (match.rng() - 0.5) * 1.6 : 0;
-    doShoot(match, p, power, curl, (match.rng() - 0.5) * 0.8);
-    return;
-  }
-  if (pressured || match.rng() < 0.22 * diff.aiReact) {
-    const through = match.rng() < diff.throughRate && dGoal > 16;
-    doPass(match, p, match.attackDir[p.team], (match.rng() - 0.5) * 0.8, through);
-    return;
-  }
-  // Dribble toward goal, veering away from the nearest defender. Stronger
-  // levels step past the challenge instead of running into it.
-  let tx = gx, ty = cy + (p.y < cy ? -3 : 3);
-  if (nearOpp) {
-    const away = dist(p.x, p.y, nearOpp.x, nearOpp.y);
-    const veer = 0.7 + diff.aiReact * 0.8;
-    if (away < 5) { tx = p.x + (p.x - nearOpp.x) * veer + match.attackDir[p.team] * 7; ty = p.y + (p.y - nearOpp.y) * veer; }
-  }
-  p.target = { x: tx, y: ty };
-}
-
-export function updateAI(match, dt) {
-  const diff = DIFFICULTY[match.difficulty];
-  const b = match.ball;
-  const owner = b.owner;
-  for (const team of [0, 1]) {
-    const players = onPitchPlayers(match, team);
-    const isHumanTeam = team === match.humanTeam;
-    // Pressers: the closest outfielders to the ball when defending. Your
-    // team-mates always send two; the computer sends 1, 2 or 3 by level,
-    // plus one more when it is chasing the game late on.
-    const sorted = [...players].filter((p) => p.role !== "GK")
-      .sort((a, c) => dist(a.x, a.y, b.x, b.y) - dist(c.x, c.y, b.x, b.y));
-    let pressCount = isHumanTeam ? 2 : diff.pressers;
-    if (!isHumanTeam && teamUrgency(match, team) > 0.5) pressCount += 1;
-    const pressers = new Set(sorted.slice(0, Math.max(1, Math.min(4, pressCount))));
-    const chaser = sorted[0];
-
-    for (const p of players) {
-      if (p === match.active && isHumanTeam) continue; // the human drives this one
-      if (match.phase === "setpiece" && match.setpiece && p === match.setpiece.taker) continue; // main walks the taker to the ball
-      if (match.phase !== "play" && match.phase !== "kickoff") {
-        const s = shapeSpot(match, p);
-        movePlayerToward(p, s.x, s.y, dt, 0.6);
-        continue;
-      }
-      p.aiThink -= dt;
-      const speedScale = (isHumanTeam ? 1 : diff.aiSpeed);
-
-      if (p.role === "GK") {
-        if (owner === p) {
-          p.aiThink = Math.max(p.aiThink, 0.4);
-          if (p.aiThink <= 0.45 && match.rng() < 0.05) {
-            const dir = match.attackDir[team];
-            doPass(match, p, dir, (match.rng() - 0.5), false);
-          }
-          const s = goalkeeperSpot(match, p);
-          movePlayerToward(p, s.x, s.y, dt, 0.8);
-        } else {
-          const s = goalkeeperSpot(match, p);
-          movePlayerToward(p, s.x, s.y, dt, 1.05 * diff.gkSkill + 0.25);
-        }
-        continue;
-      }
-
-      if (owner === p) {
-        // AI ball carrier (the human team's carrier is match.active, handled in main).
-        // Decision speed is part of the difficulty: Casual hesitates, World Class snaps.
-        if (p.aiThink <= 0) { p.aiThink = (0.22 + match.rng() * 0.25) * (isHumanTeam ? 1 : diff.think); carrierDecision(match, p, diff); }
-        const tired = isHumanTeam ? 0.88 : diff.tiredSpeed;
-        if (b.owner === p) movePlayerToward(p, p.target.x || goalX(match, team), p.target.y || PITCH.height / 2, dt, speedScale * (p.stamina > 0.3 ? 1.05 : tired));
-        continue;
-      }
-
-      if (!owner) {
-        // Loose ball: the closest man chases, the intended receiver runs onto it.
-        if (p === chaser || p === b.intended) {
-          const pred = predictBall(b, Math.min(0.8, dist(p.x, p.y, b.x, b.y) / Math.max(4, p.speed)));
-          movePlayerToward(p, pred.x, pred.y, dt, speedScale * 1.02);
-        } else {
-          const s = shapeSpot(match, p);
-          movePlayerToward(p, s.x, s.y, dt, speedScale * 0.8);
-        }
-        continue;
-      }
-
-      if (owner.team === team) {
-        // Support: hold shape, forwards run beyond the ball line.
-        const s = shapeSpot(match, p);
-        if ((p.role === "ST" || p.role === "LM" || p.role === "RM") && openness(match, p) > 5) {
-          s.x += match.attackDir[team] * 12;
-        }
-        movePlayerToward(p, s.x, s.y, dt, speedScale * 0.85);
-      } else {
-        // Defending: press with the closest men, mark with the rest, tackle in range.
-        if (pressers.has(p)) {
-          movePlayerToward(p, owner.x, owner.y, dt, speedScale * (p.stamina > 0.25 ? 1.0 : 0.85));
-          if (dist(p.x, p.y, owner.x, owner.y) < 2.4 && p.aiThink <= 0) {
-            p.aiThink = 0.9 * (isHumanTeam ? 1 : diff.think);
-            const slideRate = isHumanTeam ? 1 : diff.tackleRate;
-            const slide = match.rng() < 0.18 * diff.press * slideRate;
-            tryTackle(match, p, slide);
-          }
-        } else {
-          const m = markTarget(match, p);
-          movePlayerToward(p, m.x, m.y, dt, speedScale * 0.85);
-        }
-      }
+export function goalkeeperTarget(state, gk, dt) {
+  const gx = ownGoalX(state, gk.team);
+  const b = state.ball;
+  const lineX = gx === 0 ? 34 : PITCH.w - 34;
+  const angleY = clamp(PITCH.h / 2 + (b.y - PITCH.h / 2) * 0.42, PITCH.goalY0 + 14, PITCH.goalY1 - 14);
+  let target = { x: lineX, y: angleY };
+  // Come out to claim a loose ball close to goal.
+  const ballNear = dist(b.x, b.y, gx, PITCH.h / 2) < 150 && b.owner === null && Math.hypot(b.vx, b.vy) < 260;
+  if (ballNear) target = { x: b.x, y: b.y };
+  // Dive at a shot travelling toward goal.
+  if (b.shotBy !== null && b.shotBy !== gk.team) {
+    const headingToGoal = gx === 0 ? b.vx < -40 : b.vx > 40;
+    if (headingToGoal && Math.abs(b.x - gx) < 340) {
+      const t = Math.abs((lineX - b.x) / (b.vx || 1));
+      target = { x: lineX, y: clamp(b.y + b.vy * t + (gk.predErr || 0), PITCH.goalY0 - 20, PITCH.goalY1 + 20) };
+      gk.dive = 0.4;
     }
   }
+  moveToward(state, gk, target, (gk.dive > 0 ? 1.32 : 1.1) * (gk.team === 1 ? state.diff.gkReach : 1.0), dt);
 }
 
-export function pickActivePlayer(match) {
-  // Human control: the carrier if we have it, else the man nearest the ball.
-  const b = match.ball;
-  if (b.owner && b.owner.team === match.humanTeam) return b.owner;
-  const near = nearestPlayer(match, match.humanTeam, b.x, b.y, null);
-  if (near && near.role === "GK" && b.owner && b.owner.team !== match.humanTeam) {
-    const out = onPitchPlayers(match, match.humanTeam).filter((p) => p.role !== "GK");
-    out.sort((a, c) => dist(a.x, a.y, b.x, b.y) - dist(c.x, c.y, b.x, b.y));
-    return out[0] || near;
-  }
-  return near;
+export function moveToward(state, p, target, urgency, dt) {
+  const dx = target.x - p.x, dy = target.y - p.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 4) { p.vx *= 0.8; p.vy *= 0.8; return; }
+  const aiFactor = p.team === 1 ? state.diff.aiSpeed : 1;
+  const staminaFactor = 0.62 + 0.38 * p.stamina;
+  const speed = p.baseSpeed * aiFactor * staminaFactor * urgency;
+  p.vx = (dx / d) * speed;
+  p.vy = (dy / d) * speed;
+  p.face = Math.atan2(dy, dx);
 }

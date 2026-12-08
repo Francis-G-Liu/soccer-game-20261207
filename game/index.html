@@ -2,173 +2,173 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Harbourlight Cup — Soccer</title>
-<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora League — Championship Soccer</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<canvas id="pitch" aria-label="Harbourlight Cup soccer game pitch"></canvas>
+<div id="app">
+  <header id="scorebar">
+    <div class="brand">AURORA LEAGUE</div>
+    <div id="scoreboard" aria-label="Scoreboard">
+      <span id="homeName">Aurora FC</span>
+      <span id="score" class="score">0 – 0</span>
+      <span id="awayName">Ember United</span>
+      <span id="clock" class="clock">0'</span>
+      <span id="phaseLabel" class="phase">1ST HALF</span>
+    </div>
+    <div class="score-actions">
+      <button id="pauseBtn" type="button">Pause</button>
+      <button id="restartBtn" type="button">Restart</button>
+      <button id="soundBtn" type="button">Sound: On</button>
+    </div>
+  </header>
 
-<div id="scorebar" class="hidden" role="status" aria-label="Score and match clock">
-  <span id="sb-home" class="sb-team">HAR</span>
-  <span id="sb-score">0 – 0</span>
-  <span id="sb-away" class="sb-team">RIV</span>
-  <span id="sb-clock">0:00</span>
-  <span id="sb-phase">1st Half</span>
-  <span id="sb-weather" class="sb-weather">Clear</span>
-</div>
+  <main id="stage">
+    <canvas id="game" width="1280" height="720" aria-label="Aurora League soccer game canvas"></canvas>
 
-<div id="momentum-wrap" class="hidden" aria-label="Match momentum">
-  <span id="momentum-home">HAR</span>
-  <div id="momentum-track"><div id="momentum-fill"></div><div id="momentum-centre"></div></div>
-  <span id="momentum-away">RIV</span>
-  <span class="momentum-label">momentum</span>
-</div>
+    <div id="banner" class="hidden" role="status"></div>
+    <div id="prompt" class="hidden"></div>
+    <div id="chargeWrap" class="hidden"><div id="chargeBar"></div><span>SHOT POWER</span></div>
 
-<div id="coach" class="hidden" aria-live="polite"><span class="coach-badge">Coach</span><span id="coach-text"></span></div>
+    <aside id="statsPanel" aria-label="Live match statistics">
+      <h2>Match Stats</h2>
+      <div class="stat"><span>Possession</span><b id="statPoss">50% – 50%</b></div>
+      <div class="possbar"><i id="possHome"></i></div>
+      <div class="stat"><span>Shots</span><b id="statShots">0 – 0</b></div>
+      <div class="stat"><span>On target</span><b id="statTarget">0 – 0</b></div>
+      <div class="stat"><span>Fouls</span><b id="statFouls">0 – 0</b></div>
+      <div class="stat"><span>Corners</span><b id="statCorners">0 – 0</b></div>
+      <div class="stat"><span>Cards</span><b id="statCards">0 – 0</b></div>
+      <h3>Momentum</h3>
+      <div class="momentum"><i id="momentumBar"></i><em></em></div>
+      <div class="mom-labels"><span id="momHome">AUR</span><span id="momAway">EMB</span></div>
+      <h3>Team Energy</h3>
+      <div class="energy"><i id="energyBar"></i></div>
+      <p id="subInfo">Substitutions left: 3 · press T</p>
+      <p id="eventLog" aria-live="polite"></p>
+    </aside>
 
-<div id="banner" class="hidden" aria-live="polite"></div>
-<div id="replay-tag" class="hidden">REPLAY — any key for a quick restart</div>
+    <div id="controlsHint">
+      <b>Move</b> WASD / Arrows &nbsp; <b>Sprint</b> Shift &nbsp; <b>Pass</b> J &nbsp; <b>Through</b> K &nbsp;
+      <b>Shoot</b> hold L, release &nbsp; <b>Tackle / Switch</b> Space &nbsp; <b>Sub</b> T &nbsp; <b>Pause</b> P
+    </div>
 
-<div id="title-screen" class="panel-screen">
-  <h1>Harbourlight Cup</h1>
-  <p class="tagline">Two halves, fouls and cards, offsides, substitutions, golden-goal extra time and a penalty shootout.</p>
-  <div class="guide-strip" aria-label="Sixty second guide">
-    <div class="guide-step"><span class="guide-num">1</span><span><span class="keycap">WASD</span> move — gold ring is you</span></div>
-    <div class="guide-step"><span class="guide-num">2</span><span><span class="keycap">J</span> pass · <span class="keycap">L</span> through — follow the lanes</span></div>
-    <div class="guide-step"><span class="guide-num">3</span><span>Hold <span class="keycap">K</span> shoot, steer to bend</span></div>
-    <div class="guide-step guide-start"><span><span class="keycap">Enter</span> = kick off</span></div>
-  </div>
-  <div class="title-grid">
-    <section class="card" aria-label="How to play">
-      <h2>How to play</h2>
-      <ul class="controls">
-        <li><b>WASD / Arrows</b> — move &amp; aim</li>
-        <li><b>J</b> — pass (aim with move keys)</li>
-        <li><b>L</b> — through ball into space</li>
-        <li><b>K</b> — hold to charge a shot, release to shoot; steer while charging to bend it</li>
-        <li><b>Shift</b> — sprint (uses stamina)</li>
-        <li><b>Space</b> — tackle; double-tap for a sliding tackle (risky: fouls &amp; cards)</li>
-        <li><b>Tab</b> — live stats &amp; lineup &nbsp; <b>P / Esc</b> — pause &nbsp; <b>H</b> — help &nbsp; <b>M</b> — mute</li>
-        <li>Touch: left thumbstick moves, big buttons pass, shoot, sprint and tackle.</li>
-      </ul>
-      <p class="hint">Shape a move: pass, press high, watch stamina, and bring on fresh legs. Goals and set pieces add stoppage time — the clock shows 45+2.</p>
-    </section>
-    <section class="card" aria-label="Match setup">
-      <h2>Match setup</h2>
-      <label class="field">Your team
-        <span class="choice-row" id="team-choice">
-          <button type="button" data-team="0" class="choice selected">Harbourlight (red)</button>
-          <button type="button" data-team="1" class="choice">Northfield (blue)</button>
-          <button type="button" data-team="2" class="choice">Kingsmere (gold)</button>
-        </span>
-      </label>
-      <label class="field">Difficulty
-        <span class="choice-row" id="diff-choice">
-          <button type="button" data-diff="0" class="choice">Casual</button>
-          <button type="button" data-diff="1" class="choice selected">Pro</button>
-          <button type="button" data-diff="2" class="choice">World Class</button>
-        </span>
-      </label>
-      <p class="hint diff-desc" id="diff-desc">A real contest: a two-man press, through balls into space, and a keeper who reads the angle.</p>
-      <label class="field">Mode
-        <span class="choice-row" id="mode-choice">
-          <button type="button" data-mode="quick" class="choice selected">Quick Match</button>
-          <button type="button" data-mode="cup" class="choice">Harbourlight Cup (3 rounds)</button>
-        </span>
-      </label>
-      <label class="field">Conditions
-        <span class="choice-row" id="weather-choice">
-          <button type="button" data-weather="clear" class="choice selected">Clear Day</button>
-          <button type="button" data-weather="rain" class="choice">Light Rain</button>
-          <button type="button" data-weather="floodlit" class="choice">Floodlit Night</button>
-        </span>
-      </label>
-      <div id="title-bracket" class="bracket hidden"></div>
-      <button id="start-btn" class="big-btn" type="button">Kick Off</button>
-      <div class="title-actions">
-        <button id="sound-btn" class="small-btn" type="button">Sound: On</button>
-        <span class="hint">Setup remembered on this device. Cup draws: golden goal, then penalties.</span>
+    <div id="touchControls" aria-label="Touch controls">
+      <div id="joystick"><i id="stick"></i></div>
+      <div class="touch-btns">
+        <button data-btn="pass" type="button">PASS</button>
+        <button data-btn="through" type="button">THRU</button>
+        <button data-btn="shoot" type="button">SHOOT</button>
+        <button data-btn="tackle" type="button">TACKLE</button>
+      </div>
+    </div>
+
+    <section id="menu" class="overlay">
+      <div class="panel menu-panel">
+        <p class="kicker">CHAMPIONSHIP SOCCER · FULL MATCH · CUP MODE</p>
+        <h1>Aurora League</h1>
+        <p class="howto">Score more goals than your rival: move with <b>WASD</b>, pass with <b>J</b>, sprint with <b>Shift</b>, and hold <b>L</b> to charge a shot — release to strike.</p>
+        <div class="menu-grid">
+          <label>Your team
+            <select id="teamSelect">
+              <option value="0">Aurora FC — teal</option>
+              <option value="1">Harbor City — blue</option>
+              <option value="2">Royal Oaks — gold</option>
+              <option value="3">Crimson Vale — red</option>
+            </select>
+          </label>
+          <label>Opponent
+            <select id="oppSelect">
+              <option value="4">Ember United</option>
+              <option value="5">Northfield Rovers</option>
+              <option value="6">Solar Athletic</option>
+              <option value="7">Ironbridge Town</option>
+            </select>
+          </label>
+          <label>Difficulty
+            <select id="diffSelect">
+              <option value="amateur">Amateur — gentle pressing</option>
+              <option value="pro" selected>Pro — balanced</option>
+              <option value="legend">Legend — relentless</option>
+            </select>
+          </label>
+          <label>Conditions
+            <select id="weatherSelect">
+              <option value="day">Day match</option>
+              <option value="night">Night under lights</option>
+              <option value="rain">Rain — slick pitch</option>
+            </select>
+          </label>
+          <label>Mode
+            <select id="modeSelect">
+              <option value="quick">Quick Match</option>
+              <option value="cup">Aurora Cup — 3 rounds</option>
+            </select>
+          </label>
+          <label>Half length
+            <select id="halfSelect">
+              <option value="60">Short · 1 min</option>
+              <option value="90" selected>Standard · 90 sec</option>
+              <option value="150">Long · 2.5 min</option>
+            </select>
+          </label>
+        </div>
+        <button id="playBtn" class="big-play" type="button">▶ PLAY MATCH</button>
+        <div class="menu-links">
+          <button id="cupBtn" type="button">View Cup Bracket</button>
+          <button id="helpBtn" type="button">How to Play</button>
+        </div>
+        <p class="menu-foot">Two halves · stoppage time · golden goal · penalties · fouls, cards &amp; offside · 3 substitutions</p>
       </div>
     </section>
-  </div>
+
+    <section id="helpOverlay" class="overlay hidden">
+      <div class="panel">
+        <h2>How to Play</h2>
+        <ul class="help-list">
+          <li><b>Move</b> WASD / arrow keys · <b>Sprint</b> hold Shift (drains stamina)</li>
+          <li><b>Pass</b> J — plays to the best open teammate · <b>Through ball</b> K — into space ahead</li>
+          <li><b>Shoot</b> hold L to charge, aim with W/S, bend with A/D, release to shoot</li>
+          <li><b>Tackle / switch player</b> Space · <b>Substitute</b> T · <b>Pause</b> P · <b>Restart</b> R</li>
+          <li>Shape a move: pass and move, pull defenders out, then shoot. Chasing the ball drains stamina.</li>
+          <li>Level after 90 minutes? Golden-goal extra time, then a penalty shootout.</li>
+        </ul>
+        <button id="helpClose" class="big-play small" type="button">Back</button>
+      </div>
+    </section>
+
+    <section id="pauseOverlay" class="overlay hidden">
+      <div class="panel">
+        <h2>Paused</h2>
+        <p id="pauseScore">0 – 0</p>
+        <button id="resumeBtn" class="big-play small" type="button">Resume</button>
+        <button id="pauseRestartBtn" type="button">Restart Match</button>
+        <button id="quitBtn" type="button">Quit to Menu</button>
+      </div>
+    </section>
+
+    <section id="breakOverlay" class="overlay hidden">
+      <div class="panel">
+        <h2 id="breakTitle">Half Time</h2>
+        <p id="breakScore">0 – 0</p>
+        <div id="breakStats" class="break-stats"></div>
+        <button id="breakSubBtn" type="button">Make a Substitution (T)</button>
+        <button id="breakContinue" class="big-play small" type="button">Continue</button>
+      </div>
+    </section>
+
+    <section id="cupOverlay" class="overlay hidden">
+      <div class="panel wide">
+        <h2>Aurora Cup Bracket</h2>
+        <p class="cup-note">Eight clubs · quarter-final → semi-final → final. Win your tie to advance.</p>
+        <div id="bracket"></div>
+        <button id="cupClose" class="big-play small" type="button">Close</button>
+      </div>
+    </section>
+  </main>
+  <p id="status" role="status" aria-live="polite"></p>
 </div>
-
-<div id="pause-screen" class="panel-screen hidden">
-  <h2>Paused</h2>
-  <p id="pause-info"></p>
-  <div id="pause-bracket" class="bracket hidden"></div>
-  <div class="btn-col">
-    <button id="resume-btn" class="big-btn" type="button">Resume</button>
-    <button id="subs-btn" class="big-btn alt" type="button">Substitutions &amp; Lineup</button>
-    <button id="pause-sound-btn" class="big-btn alt" type="button">Sound: On</button>
-    <button id="restart-btn" class="big-btn alt" type="button">Restart Match</button>
-    <button id="quit-btn" class="big-btn alt" type="button">Back to Title</button>
-  </div>
-</div>
-
-<div id="help-overlay" class="hidden" aria-label="Controls help">
-  <h3>Controls</h3>
-  <ul class="controls">
-    <li><b>WASD / Arrows</b> move &amp; aim · <b>J</b> pass · <b>L</b> through ball</li>
-    <li><b>K</b> hold to charge, release to shoot; steer to bend</li>
-    <li><b>Shift</b> sprint · <b>Space</b> tackle (double-tap slides)</li>
-    <li><b>Tab</b> stats · <b>P / Esc</b> pause · <b>M</b> mute · <b>H</b> close help</li>
-  </ul>
-  <p class="hint">Gold lane = J pass · green lane = L through ball · ring = stamina. Any key skips a goal replay.</p>
-  <button id="help-close-btn" class="small-btn" type="button">Close (H)</button>
-</div>
-
-<div id="subs-screen" class="panel-screen hidden">
-  <h2>Substitutions</h2>
-  <p id="subs-info"></p>
-  <div id="subs-list"></div>
-  <button id="subs-back-btn" class="big-btn" type="button">Back</button>
-</div>
-
-<div id="stats-panel" class="hidden" aria-label="Live match statistics and lineups">
-  <h3>Match Stats</h3>
-  <table id="stats-table"></table>
-  <h3>Lineups &amp; Stamina</h3>
-  <div id="lineup-cols"></div>
-</div>
-
-<div id="end-screen" class="panel-screen hidden">
-  <h2 id="end-title">Full Time</h2>
-  <p id="end-score"></p>
-  <p id="end-conditions" class="hint"></p>
-  <table id="end-stats"></table>
-  <div id="end-bracket" class="bracket hidden"></div>
-  <p id="end-note"></p>
-  <div class="btn-col">
-    <button id="end-next-btn" class="big-btn" type="button">Continue</button>
-    <button id="end-rematch-btn" class="big-btn alt" type="button">Rematch</button>
-    <button id="end-title-btn" class="big-btn alt" type="button">Title Screen</button>
-  </div>
-</div>
-
-<div id="pens-ui" class="hidden" aria-live="polite">
-  <div id="pens-title">Penalty Shootout</div>
-  <div id="pens-score"></div>
-  <div id="pens-hint">Aim with ← → ↑ ↓, press K or tap SHOOT</div>
-</div>
-
-<div id="touch-ui" class="hidden" aria-label="Touch controls">
-  <div id="stick"><div id="stick-knob"></div></div>
-  <div id="touch-btns">
-    <button type="button" id="tb-pass" class="tbtn">PASS</button>
-    <button type="button" id="tb-through" class="tbtn">THRU</button>
-    <button type="button" id="tb-shoot" class="tbtn shoot">SHOOT</button>
-    <button type="button" id="tb-sprint" class="tbtn">SPRINT</button>
-    <button type="button" id="tb-tackle" class="tbtn">TACKLE</button>
-    <button type="button" id="tb-pause" class="tbtn small">❚❚</button>
-  </div>
-</div>
-
-<div id="power-wrap" class="hidden"><div id="power-fill"></div></div>
-<p id="status" role="status" aria-live="polite"></p>
-
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

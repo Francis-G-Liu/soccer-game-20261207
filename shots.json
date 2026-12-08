@@ -1,1 +1,1 @@
-[{"name":"1-play.jpg","query":"?shot=play"},{"name":"2-title.jpg","query":"?shot=title"},{"name":"3-goal.jpg","query":"?shot=goal"},{"name":"4-end.jpg","query":"?shot=end"}]
+[{"name":"1-cover.jpg","query":"?shot=kickoff&seed=20261208"},{"name":"2-play.jpg","query":"?shot=play&seed=20261208"},{"name":"3-goal.jpg","query":"?shot=goal&seed=20261208"},{"name":"4-cup.jpg","query":"?shot=cup&seed=20261208"}]

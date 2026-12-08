@@ -1,160 +1,301 @@
-// Physics: player steering, stamina drain, ball flight with curve and height, posts and bounds.
-import { PITCH } from "./config.js";
-import { sfx } from "./audio.js";
+// physics.js — ball flight, dribbling, passing, shooting, tackling and stamina.
+import { PITCH, BALL_R, clamp, dist } from "./config.js";
+import { attacksRight, playerById, nearestPlayer, pushEvent } from "./state.js";
+import { isOffsidePosition, callOffside, awardFoul, decideOutOfBounds, defendingTeamOfGoal } from "./rules.js";
+import { goalXFor } from "./ai.js";
 
-export const BALL_R = 0.45;
-export const PLAYER_R = 0.85;
-
-// Weather changes the surface: rain lets the ball run on, makes turns slide
-// and tires legs a little faster. Set once per match by the main loop.
-let weatherFx = { friction: 0.85, accel: 6, stamina: 1, curve: 3.2 };
-export function applyWeatherToPhysics(weather) {
-  if (weather === "rain") weatherFx = { friction: 0.5, accel: 4.8, stamina: 1.12, curve: 3.6 };
-  else weatherFx = { friction: 0.85, accel: 6, stamina: 1, curve: 3.2 };
-  return weatherFx;
-}
-export function weatherFactors() { return weatherFx; }
-
-export function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
-
-export function movePlayerToward(p, tx, ty, dt, speedScale) {
-  const dx = tx - p.x, dy = ty - p.y;
-  const d = Math.hypot(dx, dy);
-  const staminaScale = 0.62 + 0.38 * p.stamina;
-  const maxSpeed = p.speed * staminaScale * (speedScale || 1) * (p.stumble > 0 ? 0.3 : 1);
-  let wantX = 0, wantY = 0;
-  if (d > 0.25) {
-    const sp = Math.min(maxSpeed, d * 2.2);
-    wantX = (dx / d) * sp;
-    wantY = (dy / d) * sp;
-    p.face = dx >= 0 ? 1 : -1;
+export function integratePlayers(state, dt) {
+  for (const p of state.players) {
+    if (!p.onPitch || p.sentOff) continue;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.x = clamp(p.x, -40, PITCH.w + 40);
+    p.y = clamp(p.y, 10, PITCH.h - 10);
+    if (p.tackleCd > 0) p.tackleCd -= dt;
+    const effort = Math.hypot(p.vx, p.vy) / p.baseSpeed;
+    if (effort > 0.82) p.stamina = clamp(p.stamina - dt * 0.022 * effort, 0.12, 1);
+    else p.stamina = clamp(p.stamina + dt * 0.006, 0.12, 1);
+    if (p.dive > 0) p.dive -= dt;
   }
-  const accel = weatherFx.accel;
-  p.vx += (wantX - p.vx) * Math.min(1, accel * dt);
-  p.vy += (wantY - p.vy) * Math.min(1, accel * dt);
-  p.x += p.vx * dt;
-  p.y += p.vy * dt;
-  p.x = Math.max(-2, Math.min(PITCH.width + 2, p.x));
-  p.y = Math.max(-2, Math.min(PITCH.height + 2, p.y));
-  // Stamina: running drains, standing recovers slowly.
-  const runFrac = Math.hypot(p.vx, p.vy) / Math.max(1, p.speed);
-  if (runFrac > 0.55) p.stamina = Math.max(0.15, p.stamina - dt * 0.016 * runFrac * weatherFx.stamina);
-  else p.stamina = Math.min(1, p.stamina + dt * 0.006);
-  if (p.kickCooldown > 0) p.kickCooldown -= dt;
-  if (p.tackleCooldown > 0) p.tackleCooldown -= dt;
-  if (p.stumble > 0) p.stumble -= dt;
-}
-
-export function separatePlayers(players) {
-  for (let i = 0; i < players.length; i++) {
-    for (let j = i + 1; j < players.length; j++) {
-      const a = players[i], b = players[j];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const d = Math.hypot(dx, dy);
-      const min = PLAYER_R * 2 * 0.92;
-      if (d > 0.001 && d < min) {
-        const push = (min - d) / 2;
-        const ux = dx / d, uy = dy / d;
-        a.x -= ux * push; a.y -= uy * push;
-        b.x += ux * push; b.y += uy * push;
+  // Gentle separation so players do not stack.
+  for (let i = 0; i < state.players.length; i++) {
+    for (let j = i + 1; j < state.players.length; j++) {
+      const a = state.players[i], b = state.players[j];
+      if (!a.onPitch || !b.onPitch || a.sentOff || b.sentOff) continue;
+      const d = dist(a.x, a.y, b.x, b.y);
+      if (d > 0.1 && d < 20) {
+        const push = (20 - d) * 0.4;
+        const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
+        a.x -= ux * push * 0.5; a.y -= uy * push * 0.5;
+        b.x += ux * push * 0.5; b.y += uy * push * 0.5;
       }
     }
   }
 }
 
-export function kickBall(match, player, dirX, dirY, power, lift, curve) {
-  const b = match.ball;
-  const len = Math.hypot(dirX, dirY) || 1;
-  const speed = 6 + power * 26;
-  b.vx = (dirX / len) * speed;
-  b.vy = (dirY / len) * speed;
-  b.vz = lift * (3 + power * 7);
-  b.curve = curve || 0;
-  b.owner = null;
-  b.lastTouch = player.team;
-  b.looseT = 0;
-  player.kickCooldown = 0.35;
+export function dribbleBall(state) {
+  const b = state.ball;
+  if (b.owner === null) return;
+  const owner = playerById(state, b.owner);
+  if (!owner) { b.owner = null; return; }
+  const ahead = 17;
+  b.x = clamp(owner.x + Math.cos(owner.face) * ahead, 6, PITCH.w - 6);
+  b.y = clamp(owner.y + Math.sin(owner.face) * ahead, 6, PITCH.h - 6);
+  b.z = 0; b.vz = 0;
+  b.vx = owner.vx; b.vy = owner.vy;
+  b.lastTouch = owner.team;
 }
 
-export function updateBall(match, dt) {
-  const b = match.ball;
-  const events = [];
-  if (b.owner) {
-    // Dribble: the ball rides just ahead of the carrier.
-    const o = b.owner;
-    const ahead = 1.05;
-    const tx = o.x + (o.vx !== 0 || o.vy !== 0 ? (o.vx / (Math.hypot(o.vx, o.vy) || 1)) * ahead : o.face * ahead);
-    const ty = o.y + (o.vx !== 0 || o.vy !== 0 ? (o.vy / (Math.hypot(o.vx, o.vy) || 1)) * ahead : 0);
-    b.x += (tx - b.x) * Math.min(1, 14 * dt);
-    b.y += (ty - b.y) * Math.min(1, 14 * dt);
-    b.vx = o.vx; b.vy = o.vy; b.z = 0; b.vz = 0; b.curve = 0;
-    return events;
-  }
-  // Curve: lateral acceleration perpendicular to travel, fading as the ball slows.
-  const speed = Math.hypot(b.vx, b.vy);
-  if (speed > 1 && b.curve) {
-    const px = -b.vy / speed, py = b.vx / speed;
-    b.vx += px * b.curve * dt * weatherFx.curve;
-    b.vy += py * b.curve * dt * weatherFx.curve;
-    b.curve *= Math.max(0, 1 - dt * 0.7);
+export function stepBall(state, dt, sound, onGoal) {
+  const b = state.ball;
+  if (b.owner !== null) { dribbleBall(state); return; }
+  const rain = state.settings.weather === "rain";
+  const friction = rain ? 0.55 : 0.9;
+  b.vx -= b.vx * friction * dt;
+  b.vy -= b.vy * friction * dt;
+  if (b.curve) {
+    const sp = Math.hypot(b.vx, b.vy) || 1;
+    b.vx += (-b.vy / sp) * b.curve * dt * 220;
+    b.vy += (b.vx / sp) * b.curve * dt * 220;
+    b.curve *= 0.985;
   }
   b.x += b.vx * dt;
   b.y += b.vy * dt;
-  // Speed streak: remember fast-ball positions so the renderer can draw a trail.
-  if (speed > 11) {
-    match.trail.push({ x: b.x, y: b.y, z: b.z });
-    if (match.trail.length > 14) match.trail.shift();
-  } else if (match.trail.length) {
-    match.trail.shift();
-  }
-  // Height and bounce.
   if (b.z > 0 || b.vz > 0) {
     b.z += b.vz * dt;
-    b.vz -= 14 * dt;
-    if (b.z <= 0) { b.z = 0; b.vz = Math.abs(b.vz) > 2 ? -b.vz * 0.45 : 0; }
+    b.vz -= 520 * dt;
+    if (b.z <= 0) { b.z = 0; b.vz = Math.abs(b.vz) > 90 ? -b.vz * 0.35 : 0; }
   }
-  // Rolling friction (less while airborne; a wet pitch lets the ball run on).
-  const fric = b.z > 0.3 ? 0.2 : weatherFx.friction;
-  const ns = Math.max(0, speed - fric * dt * (speed > 0 ? 1 : 0) - speed * dt * 0.32);
-  if (speed > 0) { b.vx = (b.vx / speed) * ns; b.vy = (b.vy / speed) * ns; }
-  b.looseT += dt;
-
-  // Goal posts: small circles at each mouth corner.
-  const cy = PITCH.height / 2;
-  const posts = [
-    { x: 0, y: cy - PITCH.goalHalf }, { x: 0, y: cy + PITCH.goalHalf },
-    { x: PITCH.width, y: cy - PITCH.goalHalf }, { x: PITCH.width, y: cy + PITCH.goalHalf },
-  ];
-  for (const post of posts) {
-    const d = dist(b.x, b.y, post.x, post.y);
-    if (d < BALL_R + 0.18 && b.z < 2.6) {
-      const ux = (b.x - post.x) / (d || 1), uy = (b.y - post.y) / (d || 1);
-      const dot = b.vx * ux + b.vy * uy;
-      b.vx = (b.vx - 2 * dot * ux) * 0.72;
-      b.vy = (b.vy - 2 * dot * uy) * 0.72;
-      b.x = post.x + ux * (BALL_R + 0.2);
-      b.y = post.y + uy * (BALL_R + 0.2);
-      sfx.post();
-      match.shake = Math.max(match.shake || 0, 0.25);
-      match.crowdExcitement = Math.max(match.crowdExcitement || 0, 0.55);
-      events.push({ type: "post" });
-    }
+  checkPosts(state, sound);
+  if (checkGoal(state, onGoal)) return;
+  if (state.phase === "play" || state.phase === "setpiece") {
+    if (decideOutOfBounds(state)) return;
   }
-
-  // Goal line crossings.
-  const inMouth = Math.abs(b.y - cy) < PITCH.goalHalf && b.z < 2.6;
-  if (b.x < -BALL_R * 0.4 && inMouth) events.push({ type: "goal", side: 0 });
-  else if (b.x > PITCH.width + BALL_R * 0.4 && inMouth) events.push({ type: "goal", side: 1 });
-  else if (b.x < -0.4) events.push({ type: "out-goalline", side: 0 });
-  else if (b.x > PITCH.width + 0.4) events.push({ type: "out-goalline", side: 1 });
-  else if (b.y < -0.4) events.push({ type: "out-touchline", side: 0 });
-  else if (b.y > PITCH.height + 0.4) events.push({ type: "out-touchline", side: 1 });
-  return events;
+  tryGainPossession(state, sound);
 }
 
-export function ballSpeed(ball) { return Math.hypot(ball.vx, ball.vy); }
+function checkPosts(state, sound) {
+  const b = state.ball;
+  const posts = [
+    { x: 0, y: PITCH.goalY0 }, { x: 0, y: PITCH.goalY1 },
+    { x: PITCH.w, y: PITCH.goalY0 }, { x: PITCH.w, y: PITCH.goalY1 },
+  ];
+  for (const post of posts) {
+    if (dist(b.x, b.y, post.x, post.y) < BALL_R + 4 && b.z < 26) {
+      b.vx = -b.vx * 0.62;
+      b.x += b.vx * 0.02;
+      if (sound) sound.post();
+      pushEvent(state, "Off the post! So close.");
+      state.testFlags.post = true;
+    }
+  }
+}
 
-export function predictBall(ball, t) {
-  // Rough landing spot for receivers and the goalkeeper.
-  return { x: ball.x + ball.vx * t * 0.8, y: ball.y + ball.vy * t * 0.8 };
+function checkGoal(state, onGoal) {
+  const b = state.ball;
+  const inMouth = b.y > PITCH.goalY0 + 3 && b.y < PITCH.goalY1 - 3 && b.z < 30;
+  if (!inMouth) return false;
+  // The scoring team is the one attacking that goal this half (sides switch at half time).
+  if (b.x < -6) { onGoal(1 - defendingTeamOfGoal(state, "left")); return true; }
+  if (b.x > PITCH.w + 6) { onGoal(1 - defendingTeamOfGoal(state, "right")); return true; }
+  return false;
+}
+
+function tryGainPossession(state, sound) {
+  const b = state.ball;
+  const speed = Math.hypot(b.vx, b.vy);
+  for (const p of state.players) {
+    if (!p.onPitch || p.sentOff) continue;
+    const reach = p.role === "GK" ? 28 * (p.team === 1 ? state.diff.gkReach : 1.0) : 18;
+    if (dist(p.x, p.y, b.x, b.y) > reach) continue;
+    if (b.shotBy !== null && b.shotBy !== p.team && p.role === "GK" && b.z < 34) {
+      // A rising, well-placed shot can beat the keeper even inside his reach.
+      if (b.z > 20 && speed > 620 && state.rng() < 0.22) return;
+      // Save: central shots are caught; stretched saves parry wide of goal.
+      const lateral = Math.abs(b.y - p.y);
+      if ((speed > 760 || lateral > 9) && state.rng() < 0.55) {
+        const wide = b.y >= PITCH.h / 2 ? 1 : -1;
+        b.vx = -b.vx * 0.22; b.vy = wide * (210 + state.rng() * 170); b.shotBy = null;
+        pushEvent(state, "Parried away by the keeper!");
+        state.testFlags.save = true;
+        return;
+      }
+      b.owner = p.id; b.shotBy = null; b.passTarget = null;
+      pushEvent(state, "Saved! The keeper holds it.");
+      state.testFlags.save = true;
+      return;
+    }
+    if (speed > 430 && b.z > 16) continue;
+    if (b.offsideCheck && b.passTarget === p.id) {
+      if (b.offsideCheck.offside) { callOffside(state, p, sound); return; }
+    }
+    b.owner = p.id;
+    b.passTarget = null;
+    b.offsideCheck = null;
+    b.shotBy = null;
+    b.lastTouch = p.team;
+    // Turn upfield on gaining the ball so a defender never dribbles into his own net.
+    p.face = attacksRight(state, p.team) ? 0 : Math.PI;
+    if (p.team === 0) state.controlled = p.id;
+    return;
+  }
+}
+
+export function bestPassTarget(state, from, through = false) {
+  const dir = attacksRight(state, from.team) ? 1 : -1;
+  let best = null, bestScore = -Infinity;
+  for (const p of state.players) {
+    if (p.team !== from.team || p.id === from.id || !p.onPitch || p.sentOff || p.role === "GK") continue;
+    const dx = (p.x - from.x) * dir;
+    const d = dist(from.x, from.y, p.x, p.y);
+    if (d < 30) continue;
+    const openness = nearestOpponentDist(state, p);
+    const forwardWeight = (through ? 1.1 : 0.45) + (from.team === 1 ? 0.4 : 0);
+    let score = openness * 1.25 + dx * forwardWeight - d * 0.18;
+    if (through && dx < 40) score -= 220;
+    if (score > bestScore) { bestScore = score; best = p; }
+  }
+  return best;
+}
+
+function nearestOpponentDist(state, p) {
+  let bd = 999;
+  for (const o of state.players) {
+    if (o.team === p.team || !o.onPitch || o.sentOff) continue;
+    bd = Math.min(bd, dist(o.x, o.y, p.x, p.y));
+  }
+  return bd;
+}
+
+export function kickPass(state, from, target, sound, through = false) {
+  const b = state.ball;
+  const dir = attacksRight(state, from.team) ? 1 : -1;
+  const lead = through ? 0.55 : 0.22;
+  const tx = target.x + (through ? dir * 95 : target.vx * lead);
+  const ty = target.y + target.vy * lead;
+  const d = Math.max(40, dist(from.x, from.y, tx, ty));
+  const aiBoost = from.team === 1 ? 0.92 + state.diff.press * 0.22 : 1;
+  const speed = clamp(d * 2.4 * aiBoost, 240, (through ? 560 : 470) * aiBoost);
+  const ang = Math.atan2(ty - from.y, tx - from.x);
+  b.owner = null;
+  b.x = from.x + Math.cos(ang) * 16;
+  b.y = from.y + Math.sin(ang) * 16;
+  b.vx = Math.cos(ang) * speed;
+  b.vy = Math.sin(ang) * speed;
+  b.z = through ? 4 : 0;
+  b.vz = through ? 55 : 0;
+  b.passTarget = target.id;
+  b.shotBy = null;
+  b.lastTouch = from.team;
+  b.offsideCheck = { receiver: target.id, offside: isOffsidePosition(state, target) };
+  from.face = ang;
+  if (sound) sound.kick(0.35);
+  pushEvent(state, through ? `${state.teams[from.team].name} slide a through ball…` : `${state.teams[from.team].name} keep the ball moving.`);
+}
+
+export function shootBall(state, from, power, aimOffset, curve, sound) {
+  const b = state.ball;
+  const gx = goalXFor(state, from.team);
+  const err = from.team === 1 ? (state.rng() - 0.5) * state.diff.shotErr * 2 : 0;
+  const ty = clamp(PITCH.h / 2 + aimOffset * 95 + err, PITCH.goalY0 - 46, PITCH.goalY1 + 46);
+  const ang = Math.atan2(ty - from.y, gx - from.x);
+  const speed = 430 + power * 520;
+  b.owner = null;
+  b.x = from.x + Math.cos(ang) * 17;
+  b.y = from.y + Math.sin(ang) * 17;
+  b.vx = Math.cos(ang) * speed;
+  b.vy = Math.sin(ang) * speed;
+  b.z = 2;
+  b.vz = 60 + power * 190;
+  b.curve = clamp(curve, -1, 1) * (0.4 + power * 0.6);
+  b.shotBy = from.team;
+  b.passTarget = null;
+  b.offsideCheck = null;
+  b.lastTouch = from.team;
+  // The defending keeper reads the shot with an error that grows for corner-bound strikes.
+  const keeper = state.players.find((p) => p.team !== from.team && p.role === "GK");
+  if (keeper) {
+    const cornerFactor = Math.abs(aimOffset) * 46;
+    const baseErr = from.team === 0 ? 52 : 52 * (1.35 - state.diff.gkReach);
+    keeper.predErr = (state.rng() - 0.5) * 2 * (baseErr + cornerFactor);
+  }
+  state.stats.shots[from.team] += 1;
+  const onTarget = ty > PITCH.goalY0 && ty < PITCH.goalY1;
+  if (onTarget) state.stats.target[from.team] += 1;
+  state.momentum = clamp(state.momentum + (from.team === 0 ? 0.22 : -0.22), -1, 1);
+  from.face = ang;
+  if (sound) sound.kick(0.4 + power * 0.6);
+  pushEvent(state, `${state.teams[from.team].name} shoot!`);
+}
+
+export function attemptTackle(state, defender, sound) {
+  const b = state.ball;
+  if (b.owner === null) return false;
+  const carrier = playerById(state, b.owner);
+  if (!carrier || carrier.team === defender.team) return false;
+  const d = dist(defender.x, defender.y, carrier.x, carrier.y);
+  if (d > 34 || (defender.tackleCd || 0) > 0) return false;
+  defender.tackleCd = 0.55;
+  const behind = Math.cos(carrier.face) * (defender.x - carrier.x) + Math.sin(carrier.face) * (defender.y - carrier.y) < -6;
+  const skill = defender.team === 1 ? state.diff.tackle : 0.52;
+  const success = state.rng() < skill * (behind ? 0.62 : 1) * (0.55 + defender.stamina * 0.45);
+  const foulChance = behind ? 0.42 : 0.13;
+  if (!success && state.rng() < foulChance) {
+    awardFoul(state, defender, carrier, sound);
+    return true;
+  }
+  if (success) {
+    b.owner = defender.id;
+    b.lastTouch = defender.team;
+    carrier.vx *= 0.4; carrier.vy *= 0.4;
+    if (defender.team === 0) state.controlled = defender.id;
+    pushEvent(state, `Clean tackle by ${state.teams[defender.team].name} #${defender.num}!`);
+    state.testFlags.tackle = true;
+    if (sound) sound.kick(0.25);
+    return true;
+  }
+  pushEvent(state, `${state.teams[defender.team].name} #${defender.num} lunges and misses.`);
+  return true;
+}
+
+export function aiDecide(state, dt, sound) {
+  const b = state.ball;
+  if (b.owner === null) return;
+  const carrier = playerById(state, b.owner);
+  if (!carrier || carrier.team !== 1) return;
+  carrier.react -= dt;
+  if (carrier.react > 0) return;
+  carrier.react = state.diff.reaction + state.rng() * 0.2;
+  const gx = goalXFor(state, 1);
+  const distGoal = Math.abs(gx - carrier.x);
+  const pressure = nearestOpponentDist(state, carrier);
+  carrier.shotCooldown = Math.max(0, (carrier.shotCooldown || 0) - 0.3);
+  if (distGoal < 195 || (distGoal < 325 && carrier.shotCooldown <= 0 && state.rng() < 0.42)) {
+    carrier.shotCooldown = 3;
+    shootBall(state, carrier, 0.42 + state.rng() * 0.5, (state.rng() - 0.5) * 1.5, (state.rng() - 0.5) * 0.8, sound);
+    return;
+  }
+  if (pressure < 100 || (state.rng() < 0.22 && distGoal > 380)) {
+    const through = state.rng() < 0.4;
+    const target = bestPassTarget(state, carrier, through);
+    if (target) kickPass(state, carrier, target, sound, through);
+  }
+}
+
+export function aiTackles(state, dt, sound) {
+  const b = state.ball;
+  if (b.owner === null) return;
+  const carrier = playerById(state, b.owner);
+  if (!carrier) return;
+  const defendingTeam = 1 - carrier.team;
+  for (const p of state.players) {
+    if (p.team !== defendingTeam || !p.onPitch || p.sentOff) continue;
+    if (p.team === 0 && p.id === state.controlled) continue; // the human tackles for themselves
+    const range = p.role === "GK" ? 36 : 30;
+    const rate = p.team === 1 ? dt * 2.4 * state.diff.press : dt * 1.7;
+    if (dist(p.x, p.y, carrier.x, carrier.y) < range && state.rng() < rate) {
+      attemptTackle(state, p, sound);
+      return;
+    }
+  }
 }

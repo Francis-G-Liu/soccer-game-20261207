@@ -1,21 +1,20 @@
-// Harbourlight Cup hand-in program (Node 22, standard library only).
-// Copies this repository's game/ and screenshots/ into the output directory and writes
-// dossier.json with the kit's buildDossier, exactly as the competition requires.
-// Local run: mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Aurora League hand-in program (Node 22, standard library only).
+// Copies game/ and screenshots/ beside this file into the output directory
+// (/output in the grader, MAKEFUN_OUTPUT_DIR locally) and writes dossier.json
+// with the vendored make.fun library so the judge can read the entry.
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildDossier, DossierError, type DossierCaps } from "./vendor/makefun-game.ts";
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
-
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const here = fileURLToPath(new URL(".", import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
 mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+cpSync(join(here, "game"), join(out, "game"), { recursive: true });
+mkdirSync(join(out, "screenshots"), { recursive: true });
+if (existsSync(join(here, "screenshots"))) {
+  cpSync(join(here, "screenshots"), join(out, "screenshots"), { recursive: true });
 }
 
 const caps: DossierCaps = {
@@ -27,12 +26,11 @@ const caps: DossierCaps = {
 };
 
 try {
-  const dossier = buildDossier(out, caps);
-  writeFileSync(join(out, 'dossier.json'), dossier);
-  console.log('dossier.json written (' + dossier.length + ' bytes)');
+  writeFileSync(join(out, "dossier.json"), buildDossier(out, caps));
+  console.log("dossier.json written");
 } catch (err) {
   if (err instanceof DossierError) {
-    console.error('main.ts: dossier refused: ' + err.message);
+    console.error(`main.ts: buildDossier refused this entry: ${err.message}`);
     process.exitCode = 1;
   } else {
     throw err;

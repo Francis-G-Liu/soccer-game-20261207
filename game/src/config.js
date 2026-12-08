@@ -1,84 +1,50 @@
-// Harbourlight Cup constants: pitch geometry, teams, formations and difficulty tuning.
-
-export const PITCH = {
-  width: 105, // metres, goal line to goal line
-  height: 68,
-  goalHalf: 3.7, // half the goal mouth
-  boxW: 16.5,
-  boxH: 40.3,
-  sixW: 5.5,
-  sixH: 18.3,
-  spot: 11,
-  centreR: 9.15,
-};
+// config.js — teams, difficulty tiers, pitch constants and the seeded random source.
+export const PITCH = { w: 1050, h: 680, goalY0: 280, goalY1: 400, boxW: 165, boxH: 400, sixW: 55, sixH: 180 };
+export const PLAYER_R = 11;
+export const BALL_R = 7;
 
 export const TEAMS = [
-  { name: "Harbourlight", short: "HAR", shirt: "#d7263d", shorts: "#ffffff", socks: "#d7263d", gk: "#ffd94d" },
-  { name: "Northfield", short: "NOR", shirt: "#1d6fd1", shorts: "#0b2a4a", socks: "#1d6fd1", gk: "#7ee787" },
-  { name: "Kingsmere", short: "KIN", shirt: "#f2b705", shorts: "#232323", socks: "#f2b705", gk: "#c77dff" },
-  { name: "Eastvale", short: "EAS", shirt: "#2a9d8f", shorts: "#083b35", socks: "#2a9d8f", gk: "#ff8fa3" },
-  { name: "Rivermouth", short: "RIV", shirt: "#7b2cbf", shorts: "#ffffff", socks: "#7b2cbf", gk: "#90e0a8" },
-  { name: "Stonebridge", short: "STO", shirt: "#e8e8e8", shorts: "#b3001b", socks: "#e8e8e8", gk: "#4cc9f0" },
+  { name: "Aurora FC", short: "AUR", kit: "#12c2a0", kit2: "#ffffff", shorts: "#083b5c", gk: "#ffd23f" },
+  { name: "Harbor City", short: "HAR", kit: "#2477e0", kit2: "#ffffff", shorts: "#ffffff", gk: "#ff7b54" },
+  { name: "Royal Oaks", short: "ROY", kit: "#f2b705", kit2: "#5b2a86", shorts: "#5b2a86", gk: "#12c2a0" },
+  { name: "Crimson Vale", short: "CRI", kit: "#d92b3a", kit2: "#ffffff", shorts: "#ffffff", gk: "#2477e0" },
+  { name: "Ember United", short: "EMB", kit: "#ff6b35", kit2: "#1b1b2f", shorts: "#1b1b2f", gk: "#2ee6a8" },
+  { name: "Northfield Rovers", short: "NOR", kit: "#e8eef2", kit2: "#123f5c", shorts: "#123f5c", gk: "#d92b3a" },
+  { name: "Solar Athletic", short: "SOL", kit: "#8b5cf6", kit2: "#ffd23f", shorts: "#ffd23f", gk: "#ffffff" },
+  { name: "Ironbridge Town", short: "IRO", kit: "#2f3542", kit2: "#f2b705", shorts: "#f2b705", gk: "#ff6b35" },
 ];
 
-// 4-4-2 home spots, x measured from own goal (0) toward the attacked goal (1), y across the pitch.
+export const DIFFICULTIES = {
+  amateur: { label: "Amateur", aiSpeed: 0.86, press: 0.55, reaction: 0.36, shotErr: 46, tackle: 0.42, gkReach: 0.8 },
+  pro: { label: "Pro", aiSpeed: 1.02, press: 0.9, reaction: 0.16, shotErr: 26, tackle: 0.66, gkReach: 1.0 },
+  legend: { label: "Legend", aiSpeed: 1.12, press: 1.3, reaction: 0.08, shotErr: 13, tackle: 0.8, gkReach: 1.18 },
+};
+
+// Formation in normalised coordinates: x runs from own goal (0) to the attacking goal (1).
 export const FORMATION = [
-  { role: "GK", x: 0.03, y: 0.50 },
-  { role: "LB", x: 0.16, y: 0.14 },
-  { role: "CB", x: 0.13, y: 0.38 },
-  { role: "CB", x: 0.13, y: 0.62 },
-  { role: "RB", x: 0.16, y: 0.86 },
-  { role: "LM", x: 0.42, y: 0.12 },
-  { role: "CM", x: 0.38, y: 0.38 },
-  { role: "CM", x: 0.38, y: 0.62 },
-  { role: "RM", x: 0.42, y: 0.88 },
-  { role: "ST", x: 0.55, y: 0.40 },
-  { role: "ST", x: 0.55, y: 0.60 },
+  { role: "GK", x: 0.045, y: 0.5, num: 1, name: "Keeper" },
+  { role: "LB", x: 0.2, y: 0.16, num: 3, name: "Left Back" },
+  { role: "CB", x: 0.16, y: 0.38, num: 4, name: "Centre Back" },
+  { role: "CB", x: 0.16, y: 0.62, num: 5, name: "Centre Back" },
+  { role: "RB", x: 0.2, y: 0.84, num: 2, name: "Right Back" },
+  { role: "LM", x: 0.4, y: 0.14, num: 11, name: "Left Wing" },
+  { role: "CM", x: 0.36, y: 0.4, num: 8, name: "Playmaker" },
+  { role: "CM", x: 0.36, y: 0.6, num: 6, name: "Anchor" },
+  { role: "RM", x: 0.4, y: 0.86, num: 7, name: "Right Wing" },
+  { role: "ST", x: 0.58, y: 0.4, num: 9, name: "Striker" },
+  { role: "ST", x: 0.58, y: 0.6, num: 10, name: "Second Striker" },
 ];
 
-export const FIRST_NAMES = ["Ari", "Ben", "Cato", "Dev", "Elif", "Finn", "Gaia", "Hugo", "Ines", "Jude", "Kira", "Lars", "Mina", "Noel", "Ola", "Piotr", "Rhea", "Silas", "Tara", "Umar", "Vera", "Wren", "Yara", "Zane"];
-export const LAST_NAMES = ["Marsh", "Kade", "Orr", "Bell", "Frost", "Hale", "Ivers", "Lund", "Moss", "Nair", "Oslo", "Pike", "Renn", "Sato", "Vale", "Wick", "Yule", "Brandt", "Corvin", "Dell"];
+export function makeRng(seed) {
+  let a = (seed >>> 0) || 1234567;
+  return function rng() {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
-// Three clearly different opponents: how many men press, how fast they decide,
-// how often they slide, and how far the keeper reaches all change with the level.
-export const DIFFICULTY = [
-  {
-    label: "Casual", aiSpeed: 0.84, aiReact: 0.5, aiShoot: 0.5, gkSkill: 0.5, press: 0.55,
-    pressers: 1, think: 1.55, throughRate: 0.24, tackleRate: 0.6, gkReach: 0.8, tiredSpeed: 0.8,
-    desc: "Learn the ropes: one gentle presser, time on the ball, and a keeper you can beat.",
-  },
-  {
-    label: "Pro", aiSpeed: 0.97, aiReact: 0.8, aiShoot: 0.75, gkSkill: 0.72, press: 0.85,
-    pressers: 2, think: 1.0, throughRate: 0.42, tackleRate: 1.0, gkReach: 1.0, tiredSpeed: 0.88,
-    desc: "A real contest: a two-man press, through balls into space, and a keeper who reads the angle.",
-  },
-  {
-    label: "World Class", aiSpeed: 1.06, aiReact: 1.0, aiShoot: 0.94, gkSkill: 0.9, press: 1.15,
-    pressers: 3, think: 0.68, throughRate: 0.58, tackleRate: 1.35, gkReach: 1.25, tiredSpeed: 0.95,
-    desc: "Relentless: a three-man press, instant decisions, hard tackling, and a keeper who owns his box.",
-  },
-];
-
-// Match-day conditions. Rain makes the ball run and turns slippery; floodlights
-// are a night final under lights. Chosen on the title screen and remembered.
-export const WEATHERS = [
-  { id: "clear", label: "Clear Day", chip: "Clear", desc: "Dry pitch, true bounce." },
-  { id: "rain", label: "Light Rain", chip: "Rain", desc: "Slick surface: the ball runs on, turns slide, legs tire faster." },
-  { id: "floodlit", label: "Floodlit Night", chip: "Night", desc: "Evening kick-off under the lights." },
-];
-
-export const TIMING = {
-  halfSeconds: 90, // real seconds per half; the clock shows 45 minutes per half
-  goldenSeconds: 30,
-  replaySeconds: 3.4, // skippable; a quick restart follows every goal
-  bannerSeconds: 1.9,
-  kickoffSeconds: 1.0,
-  quickKickoffSeconds: 0.55, // after a goal the restart is brisk
-  addedCapSeconds: 9, // most added (stoppage) time a period can accrue, real seconds
-};
-
-export const LIMITS = {
-  maxSubs: 3,
-  benchSize: 5,
-  pensRounds: 5,
-};
+export function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+export function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
+export function lerp(a, b, t) { return a + (b - a) * t; }

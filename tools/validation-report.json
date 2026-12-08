@@ -1,0 +1,142 @@
+{
+ "console_errors": [],
+ "self_tests": [
+  {
+   "name": "match advances and clock runs",
+   "pass": true
+  },
+  {
+   "name": "players on pitch",
+   "pass": true
+  },
+  {
+   "name": "substitution works and decrements",
+   "pass": true
+  },
+  {
+   "name": "yellow card issued",
+   "pass": true
+  },
+  {
+   "name": "second yellow sends player off",
+   "pass": true
+  },
+  {
+   "name": "offside position detected",
+   "pass": true
+  },
+  {
+   "name": "offside called and free kick awarded",
+   "pass": true
+  },
+  {
+   "name": "shot registered in stats",
+   "pass": true
+  },
+  {
+   "name": "shot resolves to goal or restart",
+   "pass": true
+  },
+  {
+   "name": "goal increments score and starts celebration",
+   "pass": true
+  },
+  {
+   "name": "goal sequence returns to play via replay/kickoff",
+   "pass": true
+  },
+  {
+   "name": "shootout starts",
+   "pass": true
+  },
+  {
+   "name": "shootout resolves to a winner",
+   "pass": true
+  },
+  {
+   "name": "first half ends at half time",
+   "pass": true
+  },
+  {
+   "name": "second half switches sides",
+   "pass": true
+  },
+  {
+   "name": "team 0 keeper now defends right goal",
+   "pass": true
+  },
+  {
+   "name": "second-half goal at the left end counts for team 0",
+   "pass": true
+  }
+ ],
+ "match": {
+  "phase": "fulltime",
+  "score": [
+   8,
+   2
+  ],
+  "half": 2,
+  "clockMin": 46.008333333331365,
+  "flags": {
+   "tackle": true,
+   "save": true,
+   "foul": true,
+   "penalty": true,
+   "penaltyTaken": true,
+   "goal": true,
+   "redCard": true,
+   "yellowCard": true,
+   "post": true
+  },
+  "stats": {
+   "poss": [
+    103.81666666666206,
+    24.783333333333207
+   ],
+   "shots": [
+    26,
+    24
+   ],
+   "target": [
+    26,
+    19
+   ],
+   "fouls": [
+    6,
+    18
+   ],
+   "corners": [
+    5,
+    0
+   ],
+   "cards": [
+    3,
+    4
+   ]
+  },
+  "subsLeft": [
+   3,
+   3
+  ]
+ },
+ "screenshots": [
+  {
+   "file": "1-cover.jpg",
+   "bytes": 100681
+  },
+  {
+   "file": "2-play.jpg",
+   "bytes": 92050
+  },
+  {
+   "file": "3-goal.jpg",
+   "bytes": 86827
+  },
+  {
+   "file": "4-cup.jpg",
+   "bytes": 92796
+  }
+ ],
+ "console_error_count": 0
+}
