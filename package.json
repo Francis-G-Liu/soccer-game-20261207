@@ -1,1 +1,1 @@
-{"description":"Aurora League — Championship Soccer (make.fun best-soccer-game-20261207-1600)","name":"aurora-league-soccer","private":true,"type":"module"}
+{"description":"Aurora Cup Soccer — a complete original soccer game for the make.fun best-soccer-game bounty.","name":"soccer-game-20261207","private":true,"scripts":{"build":"mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts","serve":"node serve.ts"},"type":"module","version":"7.0.0"}

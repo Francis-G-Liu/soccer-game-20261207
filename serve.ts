@@ -1,33 +1,53 @@
-// Local static server for play-testing: `node serve.ts` then open http://localhost:8080
-import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+// Minimal static server for local play-testing: `node serve.ts [--port N]`
+// serves game/ on 127.0.0.1. Development convenience only.
+import { createReadStream, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = join(fileURLToPath(new URL(".", import.meta.url)), "game");
-const types: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".json": "application/json",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
+const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
+const portArg = process.argv.indexOf('--port');
+const port = portArg >= 0 ? Number(process.argv[portArg + 1]) || 8080 : 8080;
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.wasm': 'application/wasm',
 };
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url || "/", "http://localhost:8080");
-  let path = decodeURIComponent(url.pathname);
-  if (path === "/") path = "/index.html";
-  const file = normalize(join(root, path));
-  if (!file.startsWith(root)) { res.writeHead(403); res.end("forbidden"); return; }
+createServer((req, res) => {
+  let pathname: string;
   try {
-    const data = await readFile(file);
-    res.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" });
-    res.end(data);
+    pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
   } catch {
-    res.writeHead(404); res.end("not found");
+    res.writeHead(400).end('bad request');
+    return;
   }
-});
-
-server.listen(8080, () => console.log("Aurora League at http://localhost:8080"));
+  if (pathname.endsWith('/')) pathname += 'index.html';
+  const file = resolve(join(root, normalize(pathname)));
+  if (file !== root && !file.startsWith(root + sep)) {
+    res.writeHead(403).end('forbidden');
+    return;
+  }
+  let size: number;
+  try {
+    const st = statSync(file);
+    if (!st.isFile()) throw new Error('not a file');
+    size = st.size;
+  } catch {
+    res.writeHead(404).end('not found');
+    return;
+  }
+  res.writeHead(200, {
+    'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'content-length': size,
+    'cache-control': 'no-store',
+  });
+  createReadStream(file).pipe(res);
+}).listen(port, '127.0.0.1', () => console.log(`Aurora Cup Soccer at http://localhost:${port}`));

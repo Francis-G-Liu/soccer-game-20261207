@@ -1,23 +1,39 @@
-# Validation — Aurora League (soccer v5)
+# Validation — Aurora Cup Soccer v7
 
-Validated 2026-12-08 with Playwright (Chromium, viewport 1280×800) via `tools/validate.py`.
-Machine-readable report: `tools/validation-report.json`.
+Driver: Playwright (headless Chromium) against `node serve.ts`, viewport 1280×800
+plus a 390×700 touch viewport. Script: `shot-tools/soccer-v7-validate.mjs`
+(scratch tooling outside this repository).
 
-## Results
+## Results (final run)
 
-- **Console errors: 0** across menu, match play, goal/replay, cup bracket and shootout scenes.
-- **Self-tests: 17/17 passed** (`?autotest=1`):
-  - match advances and the clock runs; 22 players on the pitch
-  - substitution works and decrements the allowance (3 → 2)
-  - yellow card issued; second yellow sends the player off (red card)
-  - offside position detected; offside called and a free kick awarded
-  - shot registered in stats; shot resolves to a goal or a restart
-  - goal increments the score and starts the celebration; goal sequence returns to play via replay/kickoff
-  - penalty shootout starts and resolves to a winner
-  - first half ends at half time; second half switches sides (team 0 keeper defends the right goal)
-  - second-half goal at the left end counts for team 0 (side-switch attribution)
-- **Full match simulated to completion**: menu → Play → keyboard move/pass/charged shot → bot-driven fast-forward through both halves to **full time**. Final bot match: Aurora FC 8 – 2 Ember United, shots 26–24, on target 26–19, fouls 6–18, corners 5–0, cards 3–4. Tackles, saves, a penalty (taken), yellow/red cards and a post strike all occurred naturally during the run. (The validation bot plays near-optimally — perfect chasing and tackling — so it out-possesses the AI; a human faces a closer contest, and Legend raises AI speed, pressing and keeper reach further.)
-- **Shootout path**: covered by the self-tests (starts, alternates kicks, resolves to a winner) and visually checked with the `?shot=shootout` scene.
-- **Title menu**: asserted to contain the game title and the PLAY MATCH button; team/opponent/difficulty/conditions/mode/half-length selects all present.
-- **Screenshots** (real browser renders, visually inspected): `screenshots/1-cover.jpg` (wide kickoff: full pitch, both goals, both teams, ball, scoreboard, clock), `2-play.jpg` (attacking play with charged-shot aim arrow, shot-power bar, live stats), `3-goal.jpg` (goal moment at night: ball in the net, confetti, GOAL banner), `4-cup.jpg` (Aurora Cup bracket with quarter-final results and semi-final ties). Each is a 1280×800 JPEG under 101 KB.
-- **Hand-in**: `MAKEFUN_OUTPUT_DIR=out node main.ts` writes `dossier.json` (610 KB, under the 1.5 MiB cap); two consecutive runs produce byte-identical output (sha256 verified). `game/` contains no external URLs — every reference resolves inside `game/`.
+| # | Check | Result |
+|---|-------|--------|
+| 1 | Page loads, menu visible | PASS |
+| 2 | Match running in play phase after kickoff + keyboard input | PASS |
+| 3 | Goal registered (staged attack, far-post finish) | PASS — score 2–1 |
+| 4 | Full match completes (fast-forwarded simulation to full time) | PASS — 2–3, winner HAR |
+| 5 | Result panel shown at full time | PASS |
+| 6 | Penalty shootout phase reached | PASS |
+| 7 | Shootout resolves to a winner | PASS — AUR |
+| 8 | Gold Cup bracket visible | PASS |
+| 9 | Mobile 390px match runs | PASS |
+| 10 | Zero console errors (desktop + mobile) | PASS — 0 errors |
+| 11 | No external network requests | PASS — 0 external requests |
+
+11/11 passed. Console errors: 0. External requests: 0 (game is fully offline).
+
+## Hand-in checks
+
+- `MAKEFUN_OUTPUT_DIR=<dir> node main.ts` run twice: `dossier.json` byte-identical
+  (581,871 bytes, under the 1.5 MiB cap).
+- Screenshots: 4 JPEGs, 81–104 KB each (cap 256 KiB), 1280×800 (long side ≤ 1280,
+  short side ≥ 480).
+- No `http:`/`https:` references anywhere under `game/`; every load is a local file.
+- Repository tree: no dotfiles other than `.makefun/owner.json`; no `out/` build dirs.
+
+## Screenshots
+
+- `screenshots/1-cover.jpg` — title menu over the live attract-mode match (pitch, both teams, scoreboard, clock, live stats).
+- `screenshots/2-play.jpg` — open play at 38', 1–1, controlled player on the ball, momentum bar and commentary ticker live.
+- `screenshots/3-goal.jpg` — goal moment: GOAL banner, confetti, ball in the net, scorer named in the ticker.
+- `screenshots/4-cup.jpg` — Gold Cup bracket: quarter-final won 2–1, semi-final up next.

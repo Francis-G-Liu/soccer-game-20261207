@@ -1,423 +1,265 @@
-// main.js — boot, fixed-timestep loop, cup flow, screenshot scenes and self-tests.
-import { PITCH, makeRng } from "./config.js";
-import { createState, makeCup, simulateTie, advanceCup, playerById, resetKickoff, snapshotPlayers } from "./state.js";
-import { stepMatch, startSecondHalf, startShootout, onGoal, endMatch } from "./match.js";
-import { makeCamera, updateCamera, drawGame } from "./render.js";
-import { Input } from "./input.js";
-import { SoundEngine } from "./audio.js";
-import { bindUI, show, hide, readSettings, applySettings, saveSettings, loadSettings, updateScoreboard, updateStatsPanel, updateBanner, showBreak, renderBracket, setSoundLabel } from "./ui.js";
-import { makeSubstitution, issueCard, isOffsidePosition, callOffside } from "./rules.js";
-import { shootBall } from "./physics.js";
+// Aurora Cup Soccer — entry point: menus, cup bracket, settings,
+// the fixed-timestep loop and the bridge between input, match and render.
+import { TEAMS, FORMATIONS, DIFFICULTY, TACTICS, WEATHERS, VIEW, clamp } from './config.js';
+import { createMatch, stepMatch, startShootout } from './match.js';
+import { Input } from './input.js';
+import { SoundBank } from './audio.js';
+import { makeCamera, updateCamera, drawScene, screenToWorld } from './render.js';
 
-const canvas = document.getElementById("game");
-const ctx = canvas.getContext("2d");
-const view = { w: canvas.width, h: canvas.height };
-const input = new Input();
-const sound = new SoundEngine();
-const camera = makeCamera();
-const params = new URLSearchParams(location.search);
-const seed = Number(params.get("seed") || 20261208);
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const input = new Input(canvas);
+const sound = new SoundBank();
+const cam = makeCamera();
+
+const saved = JSON.parse(localStorage.getItem('aurora-cup-settings') || '{}');
+const settings = {
+  team: saved.team ?? 0, difficulty: saved.difficulty || 'pro', formation: saved.formation || '4-4-2',
+  tactic: saved.tactic || 'balanced', weather: saved.weather || 'night', matchMinutes: saved.matchMinutes || 4,
+  sound: saved.sound !== false, mode: 'friendly',
+};
+function persist() { localStorage.setItem('aurora-cup-settings', JSON.stringify(settings)); }
 
 let state = null;
-let cup = null;
-let running = false;
+let screen = 'menu'; // menu | match | cup | result
 let paused = false;
-let breakMode = null; // "halftime" | "fulltime" | "cupnext"
-let lastTime = 0;
-let accumulator = 0;
+let cup = null;
+let lastTs = 0, acc = 0, elapsed = 0;
 const STEP = 1 / 60;
 
-function newMatch(settings) {
-  state = createState(settings);
-  paused = false;
-  hide("menu"); hide("breakOverlay"); hide("pauseOverlay");
-  running = true;
-  sound.unlock();
-  sound.whistle(1);
+function weatherObj() { return WEATHERS.find((w) => w.id === settings.weather) || WEATHERS[1]; }
+
+function newMatch(awayIdx, knockout) {
+  const home = TEAMS[settings.team];
+  const away = TEAMS[awayIdx ?? ((settings.team + 1 + Math.floor(Math.random() * (TEAMS.length - 1))) % TEAMS.length)];
+  state = createMatch({
+    home, away, difficulty: settings.difficulty, formation: settings.formation, tactic: settings.tactic,
+    weather: settings.weather, weatherObj: weatherObj(), matchMinutes: settings.matchMinutes,
+    knockout: !!knockout, seed: (Date.now() % 100000) + 7, cup: cup ? { round: cup.round } : null,
+  });
+  cam.x = 0; cam.y = 0; paused = false;
+  screen = 'match';
+  showPanel(null);
+  sound.ensure(); sound.whistle();
 }
 
-function currentCupTie() {
-  if (!cup) return null;
-  return cup.ties.find((t) => t.round === cup.round && (t.a === state.settings.homeTeam || t.b === state.settings.homeTeam) && t.winner === null) || null;
+function startCup() {
+  const others = TEAMS.map((t, i) => i).filter((i) => i !== settings.team);
+  cup = { round: 0, opponents: [others[0], others[2], others[4]], results: [], champion: false };
+  newMatch(cup.opponents[0], true);
 }
 
-function startCupMatch() {
-  const settings = readSettings(seed);
-  settings.mode = "cup";
-  if (!cup) cup = makeCup(settings.homeTeam, makeRng(seed));
-  const tie = cup.ties.find((t) => t.round === cup.round && (t.a === settings.homeTeam || t.b === settings.homeTeam));
-  if (tie) settings.awayTeam = tie.a === settings.homeTeam ? tie.b : tie.a;
-  document.getElementById("oppSelect").value = String(settings.awayTeam);
-  newMatch(settings);
+function onMatchEnd() {
+  screen = 'result';
+  const won = state.winner && state.winner.idx === 0;
+  if (cup) {
+    cup.results.push({ round: cup.round, score: `${state.teams[0].score}–${state.teams[1].score}`, won });
+    if (won && cup.round < 2) { cup.round++; }
+    else if (won) cup.champion = true;
+  }
+  renderResult(won);
+  showPanel('result');
 }
 
-const hooks = {
-  onGoal() {},
-  onHalftime() {
-    breakMode = "halftime";
-    showBreak(state, "Half Time", "Start 2nd Half");
-  },
-  onShootout() {},
-  onFulltime(winner) {
-    if (state.settings.mode === "cup" && cup) {
-      const tie = currentCupTie();
-      if (tie) {
-        tie.score = [...state.score];
-        tie.winner = winner === 0 ? state.settings.homeTeam : winner === 1 ? state.settings.awayTeam : state.settings.homeTeam;
-        if (state.shootout && state.shootout.done) tie.pens = true;
-      }
-      const rng = makeRng(seed + cup.round * 97);
-      for (const t of cup.ties.filter((x) => x.round === cup.round && x.winner === null)) simulateTie(cup, t, rng);
-      advanceCup(cup, rng);
-      const playerAlive = cup.ties.some((t) => t.round === cup.round && (t.a === state.settings.homeTeam || t.b === state.settings.homeTeam));
-      breakMode = cup.champion !== null && cup.champion !== undefined ? "cupdone" : playerAlive ? "cupnext" : "cupout";
-      const title = cup.champion === state.settings.homeTeam ? "🏆 CUP CHAMPIONS!" : winner === 0 ? "Full Time — You Win!" : "Full Time";
-      showBreak(state, title, breakMode === "cupnext" ? "Play Next Round" : "Back to Menu");
-      renderBracket(cup, state.settings.homeTeam);
-    } else {
-      breakMode = "fulltime";
-      showBreak(state, winner === 0 ? "Full Time — You Win!" : "Full Time", "Play Again");
-    }
-  },
-};
-
-function onPlay() {
-  sound.unlock(); sound.click();
-  const settings = readSettings(seed);
-  saveSettings(settings);
-  if (settings.mode === "cup") { cup = null; startCupMatch(); }
-  else { cup = null; newMatch(settings); }
-}
-
-function onPauseToggle() {
+function drainEvents() {
   if (!state) return;
-  paused = !paused;
-  if (paused) {
-    document.getElementById("pauseScore").textContent = `${state.teams[0].name} ${state.score[0]} – ${state.score[1]} ${state.teams[1].name}`;
-    show("pauseOverlay");
-  } else hide("pauseOverlay");
+  for (const e of state.events) {
+    if (!settings.sound) continue;
+    if (e.type === 'kick') sound.kick(e.power);
+    else if (e.type === 'whistle') sound.whistle(e.long);
+    else if (e.type === 'goal') sound.roar();
+    else if (e.type === 'post') sound.post();
+    else if (e.type === 'card') sound.card();
+    else if (e.type === 'save') sound.crowdLevel(0.8);
+  }
+  state.events.length = 0;
+  if (settings.sound) sound.crowdLevel(state.crowdHeat);
 }
 
-function onRestart() {
-  if (!state) return;
-  hide("pauseOverlay"); hide("breakOverlay");
-  newMatch(state.settings);
+function attractStep(dtReal) {
+  // Menu backdrop: a live AI-vs-AI exhibition match behind the panels.
+  if (!state) {
+    state = createMatch({
+      home: TEAMS[settings.team], away: TEAMS[(settings.team + 1) % TEAMS.length],
+      difficulty: settings.difficulty, formation: settings.formation, tactic: settings.tactic,
+      weather: settings.weather, weatherObj: weatherObj(), matchMinutes: 6, knockout: false, seed: 4242,
+    });
+  }
+  acc += dtReal;
+  while (acc >= STEP) {
+    stepMatch(state, input, STEP);
+    acc -= STEP;
+    input.endFrame();
+    if (state.ended) { state = null; acc = 0; break; }
+  }
+  if (state) { state.events.length = 0; updateCamera(cam, state.ball, dtReal); }
 }
 
-function onQuit() {
-  running = false;
-  hide("pauseOverlay"); hide("breakOverlay");
-  show("menu");
-}
-
-function onBreakContinue() {
-  hide("breakOverlay");
-  if (breakMode === "halftime") startSecondHalf(state, sound);
-  else if (breakMode === "cupnext") startCupMatch();
-  else if (breakMode === "cupdone" || breakMode === "cupout") { show("menu"); running = false; }
-  else onRestart();
-  breakMode = null;
-}
-
-bindUI({
-  onPlay,
-  onPauseToggle,
-  onRestart,
-  onQuit,
-  onSoundToggle() {
-    sound.enabled = !sound.enabled;
-    setSoundLabel(sound.enabled);
-    if (sound.enabled) { sound.unlock(); sound.click(); }
-  },
-  onCupView() {
-    const settings = readSettings(seed);
-    if (!cup) cup = makeCup(settings.homeTeam, makeRng(seed));
-    renderBracket(cup, settings.homeTeam);
-    show("cupOverlay");
-  },
-  onBreakContinue,
-  onBreakSub() { if (state) makeSubstitution(state, 0, sound); },
-  onSettingsChange() { saveSettings(readSettings(seed)); },
-});
-
-applySettings(loadSettings());
-setSoundLabel(true);
-
-function frame(now) {
+function frame(ts) {
   requestAnimationFrame(frame);
-  if (!lastTime) lastTime = now;
-  let elapsed = (now - lastTime) / 1000;
-  lastTime = now;
-  if (elapsed > 0.25) elapsed = 0.25;
-  if (state && running && !paused && !state.frozen && state.phase !== "halftime" && state.phase !== "fulltime") {
-    accumulator += elapsed;
-    let steps = 0;
-    while (accumulator >= STEP && steps < 8) {
-      const f = input.frame();
-      if (f.pause) onPauseToggle();
-      if (f.restart) onRestart();
-      stepMatch(state, f, STEP, sound, hooks);
-      accumulator -= STEP;
-      steps += 1;
+  const dtReal = Math.min(0.1, (ts - lastTs) / 1000 || 0);
+  lastTs = ts; elapsed += dtReal;
+  if ((screen === 'menu' || screen === 'cup') && !paused) attractStep(dtReal);
+  if (screen === 'match' && state && !paused) {
+    acc += dtReal;
+    while (acc >= STEP) {
+      const w = screenToWorld(cam, input.mouse.x, input.mouse.y);
+      state.aimWorldY = clamp(w.y, -20, 20);
+      stepMatch(state, input, STEP);
+      acc -= STEP;
+      if (input.hit('p', 'escape')) { paused = true; showPanel('pause'); }
+      input.endFrame();
+      if (state.ended) { onMatchEnd(); break; }
     }
-    if (steps === 8) accumulator = 0;
-  } else if (state && paused) {
-    const f = input.frame();
-    if (f.pause) onPauseToggle();
+    drainEvents();
+    updateCamera(cam, state.ball, dtReal);
+  } else if (state) {
+    updateCamera(cam, state.ball, dtReal * 0.4);
+    input.endFrame();
   }
-  if (state) {
-    updateCamera(camera, state, Math.min(elapsed, 0.05) || STEP);
-    drawGame(ctx, state, camera, view);
-    updateScoreboard(state);
-    updateStatsPanel(state);
-    updateBanner(state);
-  } else {
-    drawMenuBackdrop();
-  }
+  if (state) drawScene(ctx, cam, state, elapsed, input);
+  else drawMenuBackdrop();
 }
 
 function drawMenuBackdrop() {
-  const settings = readSettings(seed);
-  if (!drawMenuBackdrop.state || drawMenuBackdrop.state.settings.homeTeam !== settings.homeTeam) {
-    drawMenuBackdrop.state = createState(settings);
-    stageAttackingScene(drawMenuBackdrop.state);
-  }
-  updateCamera(camera, drawMenuBackdrop.state, STEP);
-  camera.zoom = 1.05; camera.x = PITCH.w / 2; camera.y = PITCH.h / 2;
-  drawGame(ctx, drawMenuBackdrop.state, camera, view);
-  updateScoreboard(drawMenuBackdrop.state);
-  updateStatsPanel(drawMenuBackdrop.state);
+  const w = weatherObj();
+  ctx.fillStyle = w.sky; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
+  ctx.fillStyle = w.grassB; ctx.fillRect(0, 150, VIEW.w, VIEW.h - 150);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3;
+  ctx.strokeRect(90, 190, VIEW.w - 180, VIEW.h - 260);
+  ctx.beginPath(); ctx.moveTo(VIEW.w / 2, 190); ctx.lineTo(VIEW.w / 2, VIEW.h - 70); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(VIEW.w / 2, VIEW.h / 2 + 60, 110, 60, 0, 0, Math.PI * 2); ctx.stroke();
 }
 
-function stageAttackingScene(s) {
-  s.phase = "play";
-  s.clockMin = 23;
-  s.score = [1, 0];
-  s.stats = { poss: [42, 30], shots: [6, 3], target: [3, 1], fouls: [2, 3], corners: [2, 1], cards: [0, 1] };
-  s.momentum = 0.45;
-  const striker = s.players.find((p) => p.team === 0 && p.slot === 9);
-  striker.x = 790; striker.y = 300; striker.face = 0.25;
-  s.ball.owner = striker.id;
-  s.ball.x = striker.x + 17; s.ball.y = striker.y + 4;
-  s.controlled = striker.id;
-  const winger = s.players.find((p) => p.team === 0 && p.slot === 8);
-  winger.x = 720; winger.y = 470;
-  const playmaker = s.players.find((p) => p.team === 0 && p.slot === 6);
-  playmaker.x = 650; playmaker.y = 360;
-  const cb = s.players.find((p) => p.team === 1 && p.slot === 2);
-  cb.x = 860; cb.y = 330;
-  const cb2 = s.players.find((p) => p.team === 1 && p.slot === 3);
-  cb2.x = 880; cb2.y = 410;
-  const gk = s.players.find((p) => p.team === 1 && p.role === "GK");
-  gk.x = 1012; gk.y = 335;
-  s.log = "Aurora break forward — striker through on goal!";
-  return s;
+// ---------- DOM panels ----------
+const panels = { menu: document.getElementById('menu'), pause: document.getElementById('pause'), result: document.getElementById('result'), cup: document.getElementById('cup'), help: document.getElementById('help') };
+function showPanel(name) {
+  for (const [k, el] of Object.entries(panels)) el.style.display = k === name ? 'flex' : 'none';
+}
+function el(id) { return document.getElementById(id); }
+
+function refreshMenu() {
+  el('team-name').textContent = TEAMS[settings.team].name;
+  el('team-kit').style.background = TEAMS[settings.team].shirt;
+  el('team-rating').textContent = `Rating ${TEAMS[settings.team].rating}`;
+  el('diff-label').textContent = DIFFICULTY[settings.difficulty].label;
+  el('formation-label').textContent = settings.formation;
+  el('tactic-label').textContent = TACTICS[settings.tactic].label;
+  el('weather-label').textContent = weatherObj().label;
+  el('length-label').textContent = `${settings.matchMinutes} min match`;
+  el('sound-label').textContent = settings.sound ? 'Sound: On' : 'Sound: Off';
+  persist();
 }
 
-function stageGoalScene(s) {
-  stageAttackingScene(s);
-  s.score = [2, 0];
-  s.clockMin = 38;
-  s.half = 1;
-  s.phase = "goal";
-  s.phaseT = 0.4;
-  s.banner = "GOAL!";
-  s.bannerT = 99;
-  const striker = s.players.find((p) => p.team === 0 && p.slot === 9);
-  striker.x = 900; striker.y = 315;
-  const gk = s.players.find((p) => p.team === 1 && p.role === "GK");
-  gk.x = 1018; gk.y = 385;
-  s.ball.owner = null;
-  s.ball.x = 1038; s.ball.y = 322; s.ball.z = 8;
-  for (let i = 0; i < 60; i++) {
-    s.particles.push({ x: 980 + s.rng() * 90, y: 260 + s.rng() * 160, vx: (s.rng() - 0.5) * 160, vy: -40 - s.rng() * 140, life: 1.5, color: ["#ffd23f", "#2ee6a8", "#fff"][i % 3], size: 4 });
-  }
-  s.log = "GOAL! Aurora FC score. 2 – 0.";
-  return s;
+function cycle(key, values) {
+  const i = values.indexOf(settings[key]);
+  settings[key] = values[(i + 1) % values.length];
+  sound.ensure(); sound.ui(); refreshMenu();
 }
 
-function setupShotScene(name) {
-  const settings = { homeTeam: 0, awayTeam: 4, difficulty: "pro", weather: name === "goal" ? "night" : "day", mode: name === "cup" ? "cup" : "quick", halfSeconds: 90, seed };
-  if (name === "cup") {
-    cup = makeCup(0, makeRng(seed));
-    const rng = makeRng(seed + 5);
-    for (const t of cup.ties) simulateTie(cup, t, rng);
-    const playerTie = cup.ties[0];
-    playerTie.score = [2, 1]; playerTie.winner = 0; playerTie.pens = false;
-    advanceCup(cup, rng);
-    state = createState(settings);
-    stageAttackingScene(state);
-    running = true;
-    hide("menu");
-    renderBracket(cup, 0);
-    show("cupOverlay");
-    return;
-  }
-  state = createState(settings);
-  state.frozen = true;
-  running = true;
-  hide("menu");
-  if (name === "play") {
-    stageAttackingScene(state);
-    state.charging = true; state.charge = 0.68; state.aimY = -0.25;
-    camera.x = 885; camera.y = 330; camera.zoom = 1.5;
-  } else if (name === "goal") {
-    stageGoalScene(state);
-    camera.x = 920; camera.y = 335; camera.zoom = 1.45;
-  } else if (name === "shootout") {
-    stageAttackingScene(state);
-    state.score = [1, 1];
-    startShootout(state, null);
-    state.shootout.history = [{ team: 0, scored: true }, { team: 1, scored: true }, { team: 0, scored: true }, { team: 1, scored: false }];
-    state.shootout.scored = [2, 1];
-    state.shootout.taken = [2, 2];
-    state.shootout.result = "Your kick: aim with W/S, hold L and release.";
-  } else {
-    state.phase = "kickoff";
-    state.clockMin = 0;
-    state.score = [0, 0];
-    camera.x = PITCH.w / 2; camera.y = PITCH.h / 2; camera.zoom = 0.9;
-  }
-}
-
-function runSelfTests() {
-  const results = [];
-  const check = (name, cond) => results.push({ name, pass: !!cond });
-  const settings = { homeTeam: 0, awayTeam: 4, difficulty: "pro", weather: "day", mode: "cup", halfSeconds: 12, seed };
-  const s = createState(settings);
-  const empty = { axis: { x: 0, y: 0 }, sprint: false, pass: false, through: false, tackle: false, shootHeld: false, shootReleased: false, sub: false, pause: false, restart: false, skip: true };
-  for (let i = 0; i < 900; i++) stepMatch(s, empty, STEP, null, {});
-  check("match advances and clock runs", s.clockMin > 0.5 || s.half === 2 || s.phase === "halftime");
-  check("players on pitch", s.players.filter((p) => p.onPitch).length >= 20);
-  const subOk = makeSubstitution(s, 0, null);
-  check("substitution works and decrements", subOk && s.subsLeft[0] === 2 && s.testFlags.substitution);
-  const defender = s.players.find((p) => p.team === 1 && p.slot === 2);
-  issueCard(s, defender, false, null);
-  check("yellow card issued", s.testFlags.yellowCard && defender.yellow === 1);
-  issueCard(s, defender, false, null);
-  check("second yellow sends player off", defender.sentOff && s.testFlags.redCard);
-  const striker = s.players.find((p) => p.team === 0 && p.slot === 9);
-  striker.x = 980; striker.y = 340;
-  for (const p of s.players.filter((x) => x.team === 1)) p.x = Math.min(p.x, 800);
-  check("offside position detected", isOffsidePosition(s, striker));
-  callOffside(s, striker, null);
-  check("offside called and free kick awarded", s.testFlags.offside && s.phase === "setpiece");
-  s.phase = "play"; s.setpiece = null;
-  const scorer = s.players.find((p) => p.team === 0 && p.slot === 9);
-  scorer.x = 900; scorer.y = 340; scorer.face = 0;
-  s.ball.owner = scorer.id;
-  shootBall(s, scorer, 0.9, 0, 0, null);
-  check("shot registered in stats", s.stats.shots[0] >= 1);
-  for (let i = 0; i < 240 && s.phase === "play"; i++) stepMatch(s, empty, STEP, null, {});
-  check("shot resolves to goal or restart", s.phase !== "play" || s.ball.owner !== null || s.score[0] >= 0);
-  const before = s.score[0];
-  onGoal(s, 0, null, {});
-  check("goal increments score and starts celebration", s.score[0] === before + 1 && s.phase === "goal");
-  for (let i = 0; i < 600; i++) stepMatch(s, empty, STEP, null, {});
-  check("goal sequence returns to play via replay/kickoff", ["kickoff", "play", "setpiece", "halftime", "fulltime"].includes(s.phase));
-  startShootout(s, null);
-  check("shootout starts", s.phase === "shootout" && s.testFlags.shootout);
-  const shootInput = { ...empty, shootHeld: false, shootReleased: false };
-  s.charging = true; s.charge = 0.7; s.aimY = -0.7;
-  stepMatch(s, { ...shootInput, shootReleased: true }, STEP, null, {});
-  for (let i = 0; i < 3000 && s.phase === "shootout"; i++) {
-    const inp = { ...empty };
-    if (s.shootout && s.shootout.turn === 0 && Math.hypot(s.ball.vx, s.ball.vy) < 10) {
-      s.charging = true; s.charge = 0.75; s.aimY = i % 2 ? 0.75 : -0.75;
-      inp.shootReleased = true;
-    }
-    stepMatch(s, inp, STEP, null, {});
-  }
-  check("shootout resolves to a winner", s.phase === "fulltime" && (s.winner === 0 || s.winner === 1));
-  const s2 = createState({ ...settings, halfSeconds: 6, mode: "quick" });
-  for (let i = 0; i < 60 * 40 && s2.phase !== "halftime" && s2.phase !== "fulltime"; i++) stepMatch(s2, empty, STEP, null, {});
-  check("first half ends at half time", s2.phase === "halftime");
-  if (s2.phase === "halftime") startSecondHalf(s2, null);
-  check("second half switches sides", s2.half === 2);
-  const gk0 = s2.players.find((p) => p.team === 0 && p.role === "GK");
-  check("team 0 keeper now defends right goal", gk0.x > PITCH.w / 2);
-  const scoreBefore = s2.score[0];
-  s2.phase = "play";
-  s2.ball.owner = null;
-  const gk1 = s2.players.find((p) => p.team === 1 && p.role === "GK");
-  gk1.x = 60; gk1.y = 180;
-  s2.ball.x = 3; s2.ball.y = PITCH.h / 2; s2.ball.vx = -700; s2.ball.vy = 0; s2.ball.z = 0; s2.ball.shotBy = 0;
-  for (let i = 0; i < 30 && s2.phase === "play"; i++) stepMatch(s2, empty, STEP, null, {});
-  check("second-half goal at the left end counts for team 0", s2.score[0] === scoreBefore + 1);
-  window.__testResults = results;
-  window.__testState = s;
-  return results;
-}
-
-let botCharge = 0;
-let botShotCd = 0;
-function botInput(s) {
-  const inp = { axis: { x: 0, y: 0 }, sprint: false, pass: false, through: false, tackle: false, shootHeld: false, shootReleased: false, sub: false, pause: false, restart: false, skip: true };
-  if (!s) return inp;
-  if (s.phase === "kickoff" || s.phase === "setpiece") { inp.pass = true; return inp; }
-  if (s.phase === "shootout" && s.shootout && s.shootout.turn === 0) {
-    botCharge += 1;
-    if (botCharge < 22) { inp.shootHeld = true; inp.axis.y = botCharge % 2 ? 0.4 : -0.4; }
-    else { inp.shootReleased = true; botCharge = 0; }
-    return inp;
-  }
-  const me = playerById(s, s.controlled);
-  const owner = s.ball.owner !== null ? playerById(s, s.ball.owner) : null;
-  if (!me) return inp;
-  const dir = (s.half === 1 ? 1 : -1);
-  if (owner && owner.team === 0) {
-    inp.axis.x = dir;
-    inp.axis.y = (PITCH.h / 2 - me.y) / 220;
-    inp.sprint = Math.abs((dir > 0 ? PITCH.w : 0) - me.x) > 320;
-    const distGoal = Math.abs((dir > 0 ? PITCH.w : 0) - me.x);
-    botShotCd = Math.max(0, botShotCd - 1);
-    if (distGoal < 265 && botShotCd <= 0) {
-      botCharge += 1;
-      inp.axis.y = (botCharge % 2 ? 0.5 : -0.5);
-      if (botCharge < 20) inp.shootHeld = true;
-      else { inp.shootReleased = true; botCharge = 0; botShotCd = 150; }
-    } else if (botCharge > 0) { inp.shootReleased = true; botCharge = 0; botShotCd = 150; }
-    else if (Math.random() < 0.006) inp.pass = true;
-  } else {
-    const dx = s.ball.x - me.x, dy = s.ball.y - me.y;
-    const m = Math.hypot(dx, dy) || 1;
-    inp.axis.x = dx / m; inp.axis.y = dy / m;
-    inp.sprint = m > 120;
-    if (owner && owner.team === 1 && m < 34) inp.tackle = true;
-  }
-  return inp;
-}
-
-window.__game = {
-  get state() { return state; },
-  get cup() { return cup; },
-  startMatch(settings) { newMatch({ ...readSettings(seed), ...(settings || {}) }); return state; },
-  fastForward(seconds) {
-    for (let i = 0; i < seconds * 60; i++) {
-      if (state.phase === "halftime") startSecondHalf(state, null);
-      stepMatch(state, botInput(state), STEP, null, hooks);
-      if (state.phase === "fulltime") break;
-    }
-    return state;
-  },
-  forceGoal(team) { onGoal(state, team || 0, null, hooks); return state.score; },
-  forceShootout() { startShootout(state, null); return state.phase; },
-  doSubstitution() { return makeSubstitution(state, 0, null); },
-  runSelfTests,
-  setupShotScene,
-  getState() {
-    if (!state) return null;
-    return { phase: state.phase, score: state.score, half: state.half, clockMin: state.clockMin, flags: state.testFlags, stats: state.stats, subsLeft: state.subsLeft };
-  },
+el('team-prev').onclick = () => { settings.team = (settings.team + TEAMS.length - 1) % TEAMS.length; sound.ensure(); sound.ui(); refreshMenu(); };
+el('team-next').onclick = () => { settings.team = (settings.team + 1) % TEAMS.length; sound.ensure(); sound.ui(); refreshMenu(); };
+el('diff-btn').onclick = () => cycle('difficulty', Object.keys(DIFFICULTY));
+el('formation-btn').onclick = () => cycle('formation', Object.keys(FORMATIONS));
+el('tactic-btn').onclick = () => cycle('tactic', Object.keys(TACTICS));
+el('weather-btn').onclick = () => cycle('weather', WEATHERS.map((w) => w.id));
+el('length-btn').onclick = () => cycle('matchMinutes', [2, 4, 6]);
+el('sound-btn').onclick = () => { settings.sound = !settings.sound; sound.enabled = settings.sound; refreshMenu(); };
+el('play-btn').onclick = () => { cup = null; newMatch(null, false); };
+el('cup-btn').onclick = () => { renderCup(); showPanel('cup'); screen = 'cup'; };
+el('cup-start').onclick = () => startCup();
+el('cup-back').onclick = () => { showPanel('menu'); screen = 'menu'; };
+el('help-btn').onclick = () => showPanel('help');
+el('help-back').onclick = () => showPanel('menu');
+el('resume-btn').onclick = () => { paused = false; showPanel(null); };
+el('restart-btn').onclick = () => { paused = false; newMatch(state ? state.teams[1].def === TEAMS[settings.team] ? 1 : TEAMS.indexOf(state.teams[1].def) : null, !!cup); };
+el('quit-btn').onclick = () => { paused = false; screen = 'menu'; state = null; showPanel('menu'); };
+el('result-menu').onclick = () => { screen = 'menu'; state = null; cup = null; showPanel('menu'); };
+el('result-next').onclick = () => {
+  if (cup && !cup.champion && cup.results[cup.results.length - 1]?.won) newMatch(cup.opponents[cup.round], true);
+  else if (cup) { renderCup(); showPanel('cup'); screen = 'cup'; }
+  else newMatch(null, false);
 };
 
-const shot = params.get("shot");
-if (shot) setupShotScene(shot);
-if (params.get("autotest") === "1") {
-  const results = runSelfTests();
-  document.title = results.every((r) => r.pass) ? "AUTOTEST PASS" : "AUTOTEST FAIL";
-  state = window.__testState;
-  running = true;
-  hide("menu");
+function renderCup() {
+  const rounds = ['Quarter-final', 'Semi-final', 'FINAL'];
+  const names = cup ? cup.opponents : [1, 3, 5].map((i) => (settings.team + i) % TEAMS.length);
+  el('cup-bracket').innerHTML = rounds.map((r, i) => {
+    const res = cup?.results[i];
+    const opp = TEAMS[names[i]];
+    const status = res ? (res.won ? `Won ${res.score}` : `Lost ${res.score}`) : i === (cup?.round ?? 0) ? 'Up next' : 'Locked';
+    return `<div class="cup-row ${res?.won ? 'won' : ''}"><span class="cup-round">${r}</span><span class="cup-vs">${TEAMS[settings.team].short} vs ${opp.short} — ${opp.name}</span><span class="cup-status">${status}</span></div>`;
+  }).join('') + (cup?.champion ? '<div class="cup-champion">🏆 GOLD CUP CHAMPIONS 🏆</div>' : '');
 }
+
+function renderResult(won) {
+  const [a, b] = state.teams;
+  el('result-title').textContent = cup?.champion ? '🏆 GOLD CUP CHAMPIONS!' : won ? 'VICTORY!' : state.winner ? 'FULL TIME' : 'DRAW';
+  el('result-score').textContent = `${a.def.name} ${a.score} – ${b.score} ${b.def.name}`;
+  const poss = a.stats.possession + b.stats.possession || 1;
+  el('result-stats').innerHTML = [
+    ['Possession', `${Math.round(a.stats.possession / poss * 100)}%`, `${Math.round(b.stats.possession / poss * 100)}%`],
+    ['Shots', a.stats.shots, b.stats.shots], ['On target', a.stats.onTarget, b.stats.onTarget],
+    ['Fouls', a.stats.fouls, b.stats.fouls], ['Corners', a.stats.corners, b.stats.corners],
+  ].map((r) => `<div class="stat-row"><span>${r[1]}</span><span class="stat-name">${r[0]}</span><span>${r[2]}</span></div>`).join('');
+  el('result-next').textContent = cup ? (cup.champion ? 'View the bracket' : won ? 'Next round' : 'Cup run over — view bracket') : 'Play again';
+  if (cup) renderCup();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (screen === 'menu' && (e.key === 'Enter' || e.key === ' ')) { cup = null; newMatch(null, false); }
+  if (screen === 'match' && paused && (e.key === 'p' || e.key === 'Escape')) { paused = false; showPanel(null); }
+  sound.ensure();
+});
+
+// Test / screenshot hooks: drive real gameplay states for validation captures.
+window.AURORA = {
+  start: (opts = {}) => { Object.assign(settings, opts); cup = null; newMatch(opts.away ?? 1, !!opts.knockout); return 'started'; },
+  startCup: () => { startCup(); return 'cup'; },
+  state: () => state ? { phase: state.phase, score: [state.teams[0].score, state.teams[1].score], clock: state.clock, half: state.half, ended: state.ended, winner: state.winner?.def.short || null, ball: { x: state.ball.x, y: state.ball.y } } : null,
+  forceGoal: () => {
+    if (!state) return 'no match';
+    state.phase = 'play'; state.setpiece = null;
+    const fw = state.teams[0].players[9];
+    const gk = state.teams[1].players[0];
+    gk.x = 50.5; gk.y = -3.6; // keeper drawn to the near post
+    fw.x = 36; fw.y = 3.4; state.ball.x = 36.6; state.ball.y = 3.4; state.ball.z = 0;
+    state.ball.vx = 31; state.ball.vy = -0.5; state.ball.vz = 1.6; state.ball.owner = null;
+    state.ball.shotBy = fw; state.ball.shotTeam = state.teams[0]; state.teams[0].stats.shots++;
+    state.controlled = fw;
+    return 'shot away';
+  },
+  stagePlay: () => {
+    if (!state) return 'no match';
+    state.phase = 'play'; state.setpiece = null; state.clock = 38; state.half = 1;
+    const spots = [
+      [0, 9, 18, -3], [0, 10, 26, 9], [0, 7, 8, 6], [0, 8, 12, -11], [0, 6, -2, -2], [0, 5, -8, 14],
+      [1, 3, 30, 2], [1, 4, 34, -8], [1, 6, 22, 12], [1, 7, 14, -5], [1, 9, 4, -14],
+    ];
+    for (const [ti, pi, x, y] of spots) { const p = state.teams[ti].players[pi]; p.x = x; p.y = y; }
+    const carrier = state.teams[0].players[9];
+    state.ball.owner = carrier; state.ball.x = carrier.x + 0.6; state.ball.y = carrier.y; state.ball.z = 0;
+    state.controlled = carrier;
+    state.teams[0].score = 1; state.teams[1].score = 1;
+    state.teams[0].stats.shots = 7; state.teams[1].stats.shots = 5;
+    state.teams[0].stats.onTarget = 3; state.teams[1].stats.onTarget = 2;
+    state.teams[0].stats.possession = 140; state.teams[1].stats.possession = 110;
+    return 'staged';
+  },
+  fastForward: (seconds) => {
+    if (!state) return 'no match';
+    const steps = Math.floor(seconds * 60);
+    for (let i = 0; i < steps && !state.ended; i++) { stepMatch(state, input, STEP); }
+    drainEvents();
+    if (state.ended && screen === 'match') onMatchEnd();
+    return window.AURORA.state();
+  },
+  toShootout: () => { if (state) { state.teams[0].score = 1; state.teams[1].score = 1; startShootout(state); } return 'shootout'; },
+  showCup: () => { if (!cup) { cup = { round: 1, opponents: [1, 3, 5].map((i) => (settings.team + i) % TEAMS.length), results: [{ round: 0, score: '2–1', won: true }], champion: false }; } if (state) { state.banner = ''; state.bannerT = 0; } renderCup(); showPanel('cup'); screen = 'cup'; return 'cup shown'; },
+  showResult: () => { if (state) { state.teams[0].score = 2; state.teams[1].score = 1; state.winner = state.teams[0]; state.ended = true; onMatchEnd(); } return 'result'; },
+  setClock: (mins) => { if (state) state.clock = mins; return 'clock set'; },
+};
+
+refreshMenu();
+showPanel('menu');
 requestAnimationFrame(frame);

@@ -1,50 +1,61 @@
-// config.js — teams, difficulty tiers, pitch constants and the seeded random source.
-export const PITCH = { w: 1050, h: 680, goalY0: 280, goalY1: 400, boxW: 165, boxH: 400, sixW: 55, sixH: 180 };
-export const PLAYER_R = 11;
-export const BALL_R = 7;
+// Pitch geometry, formations, kits and tuning for Aurora Cup Soccer.
+export const PITCH = { w: 105, h: 68, boxW: 16.5, boxH: 40.3, sixW: 5.5, sixH: 18.3, spot: 11, circle: 9.15, goalW: 7.32 };
+export const VIEW = { w: 1280, h: 720, span: 74 }; // broadcast camera shows ~74 pitch units across
+
+export const FORMATIONS = {
+  '4-4-2': [[-50, 0], [-38, -14], [-40, -5], [-40, 5], [-38, 14], [-24, -16], [-26, -5], [-26, 5], [-24, 16], [-10, -7], [-10, 7]],
+  '4-3-3': [[-50, 0], [-38, -14], [-40, -5], [-40, 5], [-38, 14], [-27, -10], [-29, 0], [-27, 10], [-12, -16], [-9, 0], [-12, 16]],
+  '3-5-2': [[-50, 0], [-39, -10], [-41, 0], [-39, 10], [-25, -18], [-28, -8], [-30, 0], [-28, 8], [-25, 18], [-10, -7], [-10, 7]],
+};
+export const ROLES = ['GK', 'DF', 'DF', 'DF', 'DF', 'MF', 'MF', 'MF', 'MF', 'FW', 'FW'];
 
 export const TEAMS = [
-  { name: "Aurora FC", short: "AUR", kit: "#12c2a0", kit2: "#ffffff", shorts: "#083b5c", gk: "#ffd23f" },
-  { name: "Harbor City", short: "HAR", kit: "#2477e0", kit2: "#ffffff", shorts: "#ffffff", gk: "#ff7b54" },
-  { name: "Royal Oaks", short: "ROY", kit: "#f2b705", kit2: "#5b2a86", shorts: "#5b2a86", gk: "#12c2a0" },
-  { name: "Crimson Vale", short: "CRI", kit: "#d92b3a", kit2: "#ffffff", shorts: "#ffffff", gk: "#2477e0" },
-  { name: "Ember United", short: "EMB", kit: "#ff6b35", kit2: "#1b1b2f", shorts: "#1b1b2f", gk: "#2ee6a8" },
-  { name: "Northfield Rovers", short: "NOR", kit: "#e8eef2", kit2: "#123f5c", shorts: "#123f5c", gk: "#d92b3a" },
-  { name: "Solar Athletic", short: "SOL", kit: "#8b5cf6", kit2: "#ffd23f", shorts: "#ffd23f", gk: "#ffffff" },
-  { name: "Ironbridge Town", short: "IRO", kit: "#2f3542", kit2: "#f2b705", shorts: "#f2b705", gk: "#ff6b35" },
+  { name: 'Aurora Rovers', short: 'AUR', shirt: '#e63b4e', trim: '#ffffff', shorts: '#20242e', gk: '#ffd23f', rating: 84 },
+  { name: 'Harbor City', short: 'HAR', shirt: '#2f7fe0', trim: '#d9ecff', shorts: '#ffffff', gk: '#37e08b', rating: 82 },
+  { name: 'Summit Athletic', short: 'SUM', shirt: '#f5f5f2', trim: '#1c1c22', shorts: '#1c1c22', gk: '#ff7a1a', rating: 80 },
+  { name: 'Ember United', short: 'EMB', shirt: '#ff8c1a', trim: '#401f00', shorts: '#401f00', gk: '#2f7fe0', rating: 78 },
+  { name: 'Verdant Vale', short: 'VER', shirt: '#22b573', trim: '#eafff3', shorts: '#ffffff', gk: '#e63b4e', rating: 77 },
+  { name: 'Midnight FC', short: 'MID', shirt: '#3b2d8f', trim: '#ffd23f', shorts: '#14102e', gk: '#f5f5f2', rating: 79 },
 ];
 
-export const DIFFICULTIES = {
-  amateur: { label: "Amateur", aiSpeed: 0.86, press: 0.55, reaction: 0.36, shotErr: 46, tackle: 0.42, gkReach: 0.8 },
-  pro: { label: "Pro", aiSpeed: 1.02, press: 0.9, reaction: 0.16, shotErr: 26, tackle: 0.66, gkReach: 1.0 },
-  legend: { label: "Legend", aiSpeed: 1.12, press: 1.3, reaction: 0.08, shotErr: 13, tackle: 0.8, gkReach: 1.18 },
+export const FIRST_NAMES = ['Kai', 'Leo', 'Milo', 'Rui', 'Tomas', 'Ivan', 'Noah', 'Felix', 'Omar', 'Yuki', 'Pavel', 'Marco', 'Dante', 'Sven', 'Hugo', 'Rafa', 'Kenji', 'Bruno', 'Elio', 'Mateo'];
+export const LAST_NAMES = ['Vidal', 'Kovac', 'Moreau', 'Silva', 'Brandt', 'Osei', 'Lund', 'Marsh', 'Iversen', 'Costa', 'Reyes', 'Novak', 'Ferro', 'Hale', 'Voss', 'Ade', 'Klein', 'Roth', 'Mira', 'Sato'];
+
+export const DIFFICULTY = {
+  rookie: { label: 'Rookie', aiSpeed: 0.82, aiReact: 0.55, aiError: 0.16, press: 0.45, keeper: 0.55 },
+  pro: { label: 'Pro', aiSpeed: 0.95, aiReact: 0.8, aiError: 0.09, press: 0.75, keeper: 0.78 },
+  legend: { label: 'Legend', aiSpeed: 1.05, aiReact: 1.0, aiError: 0.045, press: 1.0, keeper: 0.95 },
 };
 
-// Formation in normalised coordinates: x runs from own goal (0) to the attacking goal (1).
-export const FORMATION = [
-  { role: "GK", x: 0.045, y: 0.5, num: 1, name: "Keeper" },
-  { role: "LB", x: 0.2, y: 0.16, num: 3, name: "Left Back" },
-  { role: "CB", x: 0.16, y: 0.38, num: 4, name: "Centre Back" },
-  { role: "CB", x: 0.16, y: 0.62, num: 5, name: "Centre Back" },
-  { role: "RB", x: 0.2, y: 0.84, num: 2, name: "Right Back" },
-  { role: "LM", x: 0.4, y: 0.14, num: 11, name: "Left Wing" },
-  { role: "CM", x: 0.36, y: 0.4, num: 8, name: "Playmaker" },
-  { role: "CM", x: 0.36, y: 0.6, num: 6, name: "Anchor" },
-  { role: "RM", x: 0.4, y: 0.86, num: 7, name: "Right Wing" },
-  { role: "ST", x: 0.58, y: 0.4, num: 9, name: "Striker" },
-  { role: "ST", x: 0.58, y: 0.6, num: 10, name: "Second Striker" },
+export const TACTICS = {
+  balanced: { label: 'Balanced', line: 0, press: 1, width: 1 },
+  attacking: { label: 'Attacking', line: 7, press: 1.25, width: 1.12 },
+  defensive: { label: 'Defensive', line: -7, press: 0.8, width: 0.88 },
+};
+
+export const WEATHERS = [
+  { id: 'day', label: 'Day', sky: '#79b7e8', grassA: '#3f9e4d', grassB: '#379245', crowd: 0.5, light: 0 },
+  { id: 'night', label: 'Night', sky: '#0d1730', grassA: '#2f7d3c', grassB: '#296e34', crowd: 0.85, light: 1 },
+  { id: 'rain', label: 'Rain', sky: '#5d7186', grassA: '#357c40', grassB: '#2f6f38', crowd: 0.35, light: 0.25 },
 ];
 
-export function makeRng(seed) {
-  let a = (seed >>> 0) || 1234567;
-  return function rng() {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export const COMMENTARY = {
+  kickoff: ['And we are under way!', 'The whistle blows — here we go.', 'Both sides set, the ball rolls.'],
+  goal: ['GOAL! The net ripples!', 'It is in! What a finish!', 'GOOOAL! The crowd erupts!'],
+  save: ['What a save by the keeper!', 'Denied! Brilliant stop.', 'The keeper reads it all the way.'],
+  miss: ['Just wide of the post!', 'Over the bar — so close.', 'He will want that one back.'],
+  foul: ['The referee blows for a foul.', 'That is a free kick, no doubt.', 'A late challenge — the whistle goes.'],
+  card: ['The referee reaches for a card.', 'Into the book he goes.', 'No complaints about that one.'],
+  offside: ['Flag up — offside.', 'He strayed beyond the line.', 'The assistant referee has the flag up.'],
+  pressure: ['Relentless pressing now.', 'They are camped in the final third.', 'The momentum is swinging.'],
+  late: ['Time is running out!', 'Every second counts now.', 'They throw men forward!'],
+  shootout: ['It all comes down to penalties.', 'Nerves of steel required.', 'The keeper stares him down.'],
+};
 
-export function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-export function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
-export function lerp(a, b, t) { return a + (b - a) * t; }
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+export const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+export const lerp = (a, b, t) => a + (b - a) * t;
+export function makeRng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
